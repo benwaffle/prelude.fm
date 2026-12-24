@@ -408,8 +408,15 @@ export async function selectClassical(options: SelectOptions) {
     }
   });
   // A medley's other work, or a non-classical track on a classical release: stored like any work
-  // a cached release names, so a performance never points at a work we lack.
-  for (const work of performedWorks) indexWorks.add(work);
+  // a cached release names, so a performance never points at a work we lack. The works it is a
+  // part of come too, or its parent would be one we lack.
+  const performed = [...performedWorks];
+  while (performed.length > 0) {
+    const work = performed.pop()!;
+    if (indexWorks.has(work) || !works.has(work)) continue;
+    indexWorks.add(work);
+    for (const { parent } of parentsOf.get(work) ?? []) performed.push(parent);
+  }
   performedWorks.clear();
 
   const artists = new Set<number>(composers);

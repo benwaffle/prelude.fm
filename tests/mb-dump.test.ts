@@ -52,12 +52,16 @@ const DUMP: Record<string, (string | number)[][]> = {
     [1, 'work-partita', 'Partita no. 2 in D minor, BWV 1004', 1],
     [2, 'work-chaconne', 'Partita no. 2: V. Chaconne', N],
     [3, 'work-pop', 'A pop song', N],
+    [4, 'work-musical', 'A musical', N],
   ],
   l_artist_work: [
     [1, 11, 1, 1, 0, N, 0],
     [2, 11, 3, 3, 0, N, 0],
   ],
-  l_work_work: [[1, 13, 1, 2, 0, N, 5]],
+  l_work_work: [
+    [1, 13, 1, 2, 0, N, 5],
+    [2, 13, 4, 3, 0, N, 2],
+  ],
   l_url_work: [[1, 18, 3, 1, 0, N, 0]],
   l_artist_url: [[1, 17, 2, 4, 0, N, 0]],
   url: [
@@ -178,6 +182,14 @@ test('selects catalogued composers, their works and the releases that perform th
         type: null,
       },
       {
+        mbid: 'work-musical',
+        parent_mbid: null,
+        ordering_key: null,
+        composer_mbid: null,
+        imslp_url: null,
+        type: null,
+      },
+      {
         mbid: 'work-partita',
         parent_mbid: null,
         ordering_key: null,
@@ -185,11 +197,11 @@ test('selects catalogued composers, their works and the releases that perform th
         imslp_url: 'https://imslp.org/wiki/Violin_Partita_No.2',
         type: 'Partita',
       },
-      // On the classical release, so stored like any work a cached release names.
+      // On the classical release, so stored like any work a cached release names, with its parent.
       {
         mbid: 'work-pop',
-        parent_mbid: null,
-        ordering_key: null,
+        parent_mbid: 'work-musical',
+        ordering_key: 2,
         composer_mbid: 'artist-pop',
         imslp_url: null,
         type: null,

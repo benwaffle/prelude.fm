@@ -175,7 +175,7 @@ export async function refreshCatalogComposers(
     if (due.length === 0) break;
     for (let start = 0; start < due.length; start += concurrency) {
       if (rowsRead >= budgetRows || Date.now() >= deadline) break;
-      await Promise.all(
+      const results = await Promise.allSettled(
         due.slice(start, start + concurrency).map(async ({ composerMbid }) => {
           const catalogue = await readComposerCatalogue(composerMbid);
           await recordComposerCounts(composerMbid, catalogue);
@@ -183,6 +183,10 @@ export async function refreshCatalogComposers(
           counted++;
         }),
       );
+      // Turso drops the odd request with a 502. A composer that failed keeps its old count time, so
+      // the next batch takes it again; only a whole group failing ends the run.
+      const failed = results.filter((result) => result.status === 'rejected');
+      if (failed.length === results.length) throw failed[0].reason;
     }
   }
   const [left] = await db
