@@ -107,7 +107,7 @@ const CHILDREN: ChildTable[] = [
 
 const KEYS_PER_READ = 1000;
 const ROWS_PER_STATEMENT = 200;
-const ROWS_PER_BATCH = 4000;
+const ROWS_PER_BATCH = 16_000;
 
 const quote = (column: string) => `"${column}"`;
 const list = (columns: string[]) => columns.map(quote).join(', ');
