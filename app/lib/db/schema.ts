@@ -341,24 +341,36 @@ export const mbGatewayControl = sqliteTable('mb_gateway_control', {
 
 // A cache of MusicBrainz as it states it, keyed by MBID; nothing here is edited by hand.
 
-export const mbArtist = sqliteTable('mb_artist', {
-  mbid: text('mbid').primaryKey(),
-  name: text('name').notNull(),
-  // The Latin-script name the release credit printed (MusicBrainz files 鈴木雅明 under his own script).
-  creditedName: text('credited_name'),
-  sortName: text('sort_name'),
-  /** 'Person' | 'Group' | 'Orchestra' | 'Choir' | ... */
-  type: text('type'),
-  beginYear: integer('begin_year'),
-  endYear: integer('end_year'),
-  // Null with `linksReadAt` set means MusicBrainz has no link; null without it means we have not
-  // looked.
-  spotifyArtistId: text('spotify_artist_id'),
-  linksReadAt: integer('links_read_at', { mode: 'timestamp_ms' }),
-  fetchedAt: integer('fetched_at', { mode: 'timestamp_ms' })
-    .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
-    .notNull(),
-});
+export const mbArtist = sqliteTable(
+  'mb_artist',
+  {
+    mbid: text('mbid').primaryKey(),
+    name: text('name').notNull(),
+    // The Latin-script name the release credit printed (MusicBrainz files 鈴木雅明 under his own script).
+    creditedName: text('credited_name'),
+    sortName: text('sort_name'),
+    /** 'Person' | 'Group' | 'Orchestra' | 'Choir' | ... */
+    type: text('type'),
+    beginYear: integer('begin_year'),
+    endYear: integer('end_year'),
+    // Null with `linksReadAt` set means MusicBrainz has no link; null without it means we have not
+    // looked.
+    spotifyArtistId: text('spotify_artist_id'),
+    linksReadAt: integer('links_read_at', { mode: 'timestamp_ms' }),
+    fetchedAt: integer('fetched_at', { mode: 'timestamp_ms' })
+      .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
+      .notNull(),
+  },
+  (table) => [
+    // The two queues of artists still to read.
+    index('mb_artist_links_unread_idx')
+      .on(table.mbid)
+      .where(sql`links_read_at is null`),
+    index('mb_artist_details_unread_idx')
+      .on(table.mbid)
+      .where(sql`sort_name is null`),
+  ],
+);
 
 // `detail` tells a fetched work from one only named by a recording, so "no parent" differs from
 // "not looked yet".
@@ -386,7 +398,10 @@ export const mbWork = sqliteTable(
   (table) => [
     index('mb_work_parent_idx').on(table.parentMbid),
     index('mb_work_composer_idx').on(table.composerMbid),
-    index('mb_work_detail_idx').on(table.detail),
+    // The stub queue. Partial: a query must state 'stub' as a literal to use it.
+    index('mb_work_stub_idx')
+      .on(table.fetchedAt, table.mbid)
+      .where(sql`detail = 'stub'`),
   ],
 );
 
@@ -449,20 +464,28 @@ export const ownWorkCatalogue = sqliteTable(
   ],
 );
 
-export const mbRecording = sqliteTable('mb_recording', {
-  mbid: text('mbid').primaryKey(),
-  title: text('title').notNull(),
-  /** Milliseconds. */
-  length: integer('length'),
-  // 'stub': named by an ISRC search only. 'full': read with its works and credits. The stubs are
-  // the queue.
-  detail: text('detail', { enum: ['stub', 'full'] })
-    .default('full')
-    .notNull(),
-  fetchedAt: integer('fetched_at', { mode: 'timestamp_ms' })
-    .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
-    .notNull(),
-});
+export const mbRecording = sqliteTable(
+  'mb_recording',
+  {
+    mbid: text('mbid').primaryKey(),
+    title: text('title').notNull(),
+    /** Milliseconds. */
+    length: integer('length'),
+    // 'stub': named by an ISRC search only. 'full': read with its works and credits. The stubs are
+    // the queue.
+    detail: text('detail', { enum: ['stub', 'full'] })
+      .default('full')
+      .notNull(),
+    fetchedAt: integer('fetched_at', { mode: 'timestamp_ms' })
+      .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
+      .notNull(),
+  },
+  (table) => [
+    index('mb_recording_stub_idx')
+      .on(table.mbid)
+      .where(sql`detail = 'stub'`),
+  ],
+);
 
 // Not unique on ISRC: MusicBrainz has ISRCs on several recordings, and a unique key would hide the
 // conflict.
@@ -506,7 +529,6 @@ export const mbRecordingCredit = sqliteTable(
     primaryKey({
       columns: [table.recordingMbid, table.artistMbid, table.role, table.instrument],
     }),
-    index('mb_recording_credit_artist_idx').on(table.artistMbid),
   ],
 );
 
@@ -545,7 +567,6 @@ export const mbReleaseUrl = sqliteTable(
   },
   (table) => [
     primaryKey({ columns: [table.releaseMbid, table.url, table.relationshipTypeId] }),
-    index('mb_release_url_type_idx').on(table.relationshipTypeId),
     // Which release links this Spotify album, and the crawl's walk over every Spotify album link.
     index('mb_release_url_url_idx').on(table.url),
   ],

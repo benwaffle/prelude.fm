@@ -141,10 +141,16 @@ class Writer {
   constructor(
     private remote: Client,
     private dryRun: boolean,
+    private maxWrites: number,
   ) {}
 
-  async add(statement: InStatement, rows: number) {
-    this.written += rows;
+  /** `billed` is what Turso charges for the statement; past `maxWrites` nothing more is sent. */
+  async add(statement: InStatement, rows: number, billed: number) {
+    if (this.written + billed > this.maxWrites) {
+      await this.flush();
+      throw new Error(`stopped at ${this.written} billed writes: the next would pass the limit`);
+    }
+    this.written += billed;
     if (this.dryRun) return;
     this.statements.push(statement);
     this.rows += Math.max(rows, 1);
@@ -162,8 +168,22 @@ class Writer {
 
 const placeholders = (count: number) => Array.from({ length: count }, () => '?').join(', ');
 
+// Turso bills a write for the table row and one for each index entry. A WITHOUT ROWID table is its
+// own primary key index. `mb_work` also feeds the search index through a trigger.
+function writesPerRow(local: DatabaseSync, table: string) {
+  // The partial indexes cover only stubs, and the dump has none.
+  const indexes = local
+    .prepare(`select count(*) as n from pragma_index_list(?) where partial = 0`)
+    .get(table) as { n: number };
+  const { sql } = local.prepare('select sql from sqlite_master where name = ?').get(table) as {
+    sql: string;
+  };
+  return indexes.n + (/without rowid/i.test(sql) ? 0 : 1) + (table === 'mb_work' ? 1 : 0);
+}
+
 async function insertRows(
   writer: Writer,
+  perRow: number,
   table: string,
   columns: string[],
   rows: Row[],
@@ -178,6 +198,7 @@ async function insertRows(
         args: chunk.flatMap((value) => columns.map((column) => normalise(value[column]))),
       },
       chunk.length,
+      chunk.length * perRow,
     );
   }
 }
@@ -230,6 +251,7 @@ function localWhereIn(
 }
 
 async function syncEntity(local: DatabaseSync, writer: Writer, remote: Client, spec: EntityTable) {
+  const perRow = writesPerRow(local, spec.table);
   const key = spec.columns[0];
   const all = [...spec.columns, ...spec.stamps];
   const upsert = `on conflict (${quote(key)}) do update set ${all
@@ -253,12 +275,13 @@ async function syncEntity(local: DatabaseSync, writer: Writer, remote: Client, s
       else continue;
       changed.push(row);
     }
-    await insertRows(writer, spec.table, all, changed, upsert);
+    await insertRows(writer, perRow, spec.table, all, changed, upsert);
   }
   return counts;
 }
 
 async function syncChildren(local: DatabaseSync, writer: Writer, remote: Client, spec: ChildTable) {
+  const perRow = writesPerRow(local, spec.table);
   const counts = { local: 0, replacedParents: 0, inserted: 0, deleted: 0 };
   const grouped = (rows: Row[]) => {
     const groups = new Map<string, string[]>();
@@ -300,13 +323,12 @@ async function syncChildren(local: DatabaseSync, writer: Writer, remote: Client,
           args: chunk,
         },
         0,
+        chunk.reduce((sum, parent) => sum + remoteGroups.get(parent)!.length, 0),
       );
     }
-    // Deleted rows count against the write allowance too.
-    writer.written += deleted;
     const rows = localRowsOfPage.filter((row) => replaced.has(String(row[spec.parent])));
     counts.inserted += rows.length;
-    await insertRows(writer, spec.table, spec.columns, rows, 'on conflict do nothing');
+    await insertRows(writer, perRow, spec.table, spec.columns, rows, 'on conflict do nothing');
   }
   return counts;
 }
@@ -316,22 +338,24 @@ export async function syncToTurso(options: {
   remote: Client;
   dryRun: boolean;
   tables?: string[];
+  /** Billed writes to stop at. */
+  maxWrites?: number;
   log: Log;
 }) {
   const { local, remote, dryRun, log } = options;
-  const writer = new Writer(remote, dryRun);
+  const writer = new Writer(remote, dryRun, options.maxWrites ?? Infinity);
   const wanted = (table: string) => !options.tables?.length || options.tables.includes(table);
   for (const spec of ENTITIES) {
     if (!wanted(spec.table)) continue;
     const counts = await syncEntity(local, writer, remote, spec);
     await writer.flush();
-    log(`${spec.table}: ${JSON.stringify(counts)}; rows written so far ${writer.written}`);
+    log(`${spec.table}: ${JSON.stringify(counts)}; billed writes so far ${writer.written}`);
   }
   for (const spec of CHILDREN) {
     if (!wanted(spec.table)) continue;
     const counts = await syncChildren(local, writer, remote, spec);
     await writer.flush();
-    log(`${spec.table}: ${JSON.stringify(counts)}; rows written so far ${writer.written}`);
+    log(`${spec.table}: ${JSON.stringify(counts)}; billed writes so far ${writer.written}`);
   }
   return { rowsWritten: writer.written };
 }

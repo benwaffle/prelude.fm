@@ -84,7 +84,6 @@ export type ArtistRole = 'composer' | 'performer' | 'composer-and-performer' | '
 
 export type ArtistRoleEvidence = {
   composerWorks: number;
-  performerCredits: number;
   type: string | null;
   disambiguation: string | null;
 };
@@ -387,22 +386,16 @@ export function artistRole(evidence: ArtistRoleEvidence | null): {
     composer = true;
     reasons.push(`composer of ${evidence.composerWorks} work(s) in our cache`);
   }
-  if (evidence.performerCredits > 0) {
+  const type = evidence.type?.toLocaleLowerCase('en') ?? '';
+  const disambiguation = evidence.disambiguation ?? '';
+  if (PERFORMER_TYPES.has(type)) {
     performer = true;
-    reasons.push(`performs on ${evidence.performerCredits} recording(s) in our cache`);
+    reasons.push(`MusicBrainz type is ${evidence.type}`);
   }
-  if (!composer && !performer) {
-    const type = evidence.type?.toLocaleLowerCase('en') ?? '';
-    const disambiguation = evidence.disambiguation ?? '';
-    if (PERFORMER_TYPES.has(type)) {
-      performer = true;
-      reasons.push(`MusicBrainz type is ${evidence.type}`);
-    }
-    if (/\bcomposer\b/i.test(disambiguation)) composer = true;
-    if (PERFORMER_WORDS.test(disambiguation)) performer = true;
-    if (disambiguation && (composer || performer)) {
-      reasons.push(`MusicBrainz describes them as “${disambiguation}”`);
-    }
+  if (/\bcomposer\b/i.test(disambiguation)) composer = true;
+  if (PERFORMER_WORDS.test(disambiguation)) performer = true;
+  if (disambiguation && (composer || performer)) {
+    reasons.push(`MusicBrainz describes them as “${disambiguation}”`);
   }
   if (composer && performer) return { role: 'composer-and-performer', why: reasons.join('; ') };
   if (composer) return { role: 'composer', why: reasons.join('; ') };

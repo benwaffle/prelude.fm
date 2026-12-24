@@ -3,10 +3,11 @@
 //
 // Classical starts from composers: anyone MusicBrainz catalogues (BWV, K., Op. series) plus our own
 // composer list. Their works and the works' parts are the index; a recording is classical when it
-// performs one of them, and every release carrying such a recording comes in whole, so release
+// performs one of them, and a release at least a quarter classical comes in whole, so release
 // positions line up with Spotify's track list. Rows are derived with the same functions the web
 // service path uses (`composerOf`, `cataloguesOf`, ...), so both paths store the same thing.
 import type { DatabaseSync } from 'node:sqlite';
+import { isPerformingRole } from '@/lib/musicbrainz-credits';
 import { normalizeIsrc } from '@/lib/isrc';
 import { cataloguesOf, composerOf, imslpUrlOf, parentPartOf } from '@/lib/musicbrainz';
 import { splitCatalogueReference } from '@/lib/musicbrainz-catalogue';
@@ -29,6 +30,10 @@ export const DUMP_TABLES = [
   'mb_release_url',
   'mb_release_track',
 ] as const;
+
+// A release under this share of classical tracks (a pop compilation with one aria) stays out: such
+// releases are half of all release tracks and hold few of the classical ones.
+const MIN_CLASSICAL_SHARE = 0.25;
 
 const SPOTIFY_ARTIST = /^https?:\/\/open\.spotify\.com\/artist\/([A-Za-z0-9]+)\/?$/;
 
@@ -314,15 +319,30 @@ export async function selectClassical(options: SelectOptions) {
   }
   log(`${time()} ${classicalRecordings.size} recordings perform them`);
 
-  const classicalMedia = new Set<number>();
+  const classicalOnMedium = new Map<number, number>();
   for await (const row of rawRows(dir, 'track')) {
-    if (classicalRecordings.has(Number(row[2]))) classicalMedia.add(Number(row[3]));
+    if (!classicalRecordings.has(Number(row[2]))) continue;
+    const medium = Number(row[3]);
+    classicalOnMedium.set(medium, (classicalOnMedium.get(medium) ?? 0) + 1);
   }
-  const releases = new Set<number>();
+  const trackCounts = new Map<number, { classical: number; all: number }>();
   for await (const row of rawRows(dir, 'medium')) {
-    if (classicalMedia.has(Number(row[0]))) releases.add(Number(row[1]));
+    const release = Number(row[1]);
+    const counts = trackCounts.get(release) ?? { classical: 0, all: 0 };
+    counts.classical += classicalOnMedium.get(Number(row[0])) ?? 0;
+    counts.all += Number(row[7]);
+    trackCounts.set(release, counts);
   }
-  classicalMedia.clear();
+  classicalOnMedium.clear();
+  const releases = new Set<number>();
+  let mostlyOther = 0;
+  for (const [release, counts] of trackCounts) {
+    if (counts.classical === 0) continue;
+    if (counts.classical >= counts.all * MIN_CLASSICAL_SHARE) releases.add(release);
+    else mostlyOther++;
+  }
+  trackCounts.clear();
+  log(`${time()} ${mostlyOther} releases left out: under ${MIN_CLASSICAL_SHARE} classical`);
   const media = new Map<number, { release: number; position: number }>();
   for await (const row of rawRows(dir, 'medium')) {
     const release = Number(row[1]);
@@ -400,7 +420,7 @@ export async function selectClassical(options: SelectOptions) {
       if (!allRecordings.has(recording)) continue;
       const link = Number(row[1]);
       const role = linkTypes.get(linkType.get(link))?.name;
-      if (!role) continue;
+      if (!role || !isPerformingRole(role)) continue;
       const artist = Number(row[2]);
       artists.add(artist);
       // As the web service path reads it: the attribute is an instrument only on these types.

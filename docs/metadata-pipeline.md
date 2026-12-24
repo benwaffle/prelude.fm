@@ -23,3 +23,11 @@ The admin Inbox presents gaps and evidence. It never auto-submits to MusicBrainz
 The player uses our own links only where MusicBrainz has none: a `track_work_link` for a track with no MusicBrainz recording, and any suggested work link (`mb_work_proposal`, any confidence, not dismissed) for a recording MusicBrainz relates to no work. Such a card says the work was matched by prelude.fm and at what confidence, and keeps the gaps for what MusicBrainz still lacks. Once MusicBrainz has its own recording or work link, that wins and ours is ignored.
 
 Production application deploys occur by pushing commits to `master` and letting GitHub/Vercel deploy. The database migration is applied separately through `pnpm db:migrate`.
+
+## Importing the MusicBrainz dump
+
+`pnpm mb:dump download`, `select`, then `sync` copy the classical part of a MusicBrainz export into the same `mb_*` tables. `select` builds a local SQLite file; `sync` writes only the rows that differ.
+
+It leaves some data out on purpose, to stay within Turso's monthly writes: releases where under a quarter of the tracks are classical, and credits for roles the credit line never shows (producer, engineer, editor). Absence from the import is not evidence that MusicBrainz lacks the data.
+
+Turso bills one write per row and one per index entry. Run `sync --dry-run` for the billed count, then `sync --max-writes <n>`, which stops before passing the limit. The limit applies to one run, so runs split with `--table` need limits that add up to the budget.

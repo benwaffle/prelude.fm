@@ -284,11 +284,10 @@ test('artist matches: a Spotify link wins; otherwise only a unique exact name is
 });
 
 test('artist roles come from our cache first, then MusicBrainz, else "couldn\'t tell"', () => {
-  const blank = { composerWorks: 0, performerCredits: 0, type: 'Person', disambiguation: null };
+  const blank = { composerWorks: 0, type: 'Person', disambiguation: null };
   assert.equal(artistRole({ ...blank, composerWorks: 12 }).role, 'composer');
-  assert.equal(artistRole({ ...blank, performerCredits: 3 }).role, 'performer');
   assert.equal(
-    artistRole({ ...blank, composerWorks: 1, performerCredits: 3 }).role,
+    artistRole({ ...blank, composerWorks: 1, disambiguation: 'pianist' }).role,
     'composer-and-performer',
   );
   assert.equal(artistRole({ ...blank, type: 'Orchestra' }).role, 'performer');

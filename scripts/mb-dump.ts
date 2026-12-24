@@ -1,7 +1,8 @@
-// Usage: pnpm mb:dump <download|select|sync> [--dir path] [--db path] [--dry-run] [--table t]
+// Usage: pnpm mb:dump <download|select|sync> [--dir path] [--db path] [--dry-run] [--max-writes n] [--table t]
 //   download  fetch the latest MusicBrainz full export and extract the tables we read into --dir
 //   select    pick the classical subset of --dir into a local SQLite file (--db), in our schema
-//   sync      copy what differs from --db into Turso (--dry-run counts the rows it would write)
+//   sync      copy what differs from --db into Turso (--dry-run counts the writes Turso would bill,
+//             --max-writes stops before passing that many)
 // See docs/metadata-pipeline.md.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
@@ -48,6 +49,7 @@ defineScript(
       dir: { type: 'string', default: 'mbdump' },
       db: { type: 'string', default: 'mbdump-classical.sqlite' },
       'dry-run': { type: 'boolean' },
+      'max-writes': { type: 'integer', min: 1 },
       table: { type: 'string', multiple: true },
     },
     positionals: true,
@@ -112,7 +114,7 @@ defineScript(
       });
       // The prod schema, tables and indexes, so the file's size is what Turso will hold.
       const schema = await remote.execute({
-        sql: `select sql from sqlite_master where sql is not null and tbl_name in
+        sql: `select sql from sqlite_master where sql is not null and type in ('table', 'index') and tbl_name in
           (${DUMP_TABLES.map(() => '?').join(', ')}) order by type desc`,
         args: [...DUMP_TABLES],
       });
@@ -159,9 +161,10 @@ defineScript(
         }),
         dryRun: options['dry-run'],
         tables: options.table,
+        maxWrites: options['max-writes'],
         log,
       });
-      log(`${options['dry-run'] ? 'would write' : 'wrote'} ${result.rowsWritten} rows`);
+      log(`${options['dry-run'] ? 'would write' : 'wrote'} ${result.rowsWritten} billed writes`);
       return;
     }
 

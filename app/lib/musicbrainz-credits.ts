@@ -27,6 +27,12 @@ const CHORAL_INSTRUMENT = /\bchoir\b|\bchorus\b/i;
 const CONDUCTOR_ROLES = new Set(['conductor', 'chorus master']);
 const PERFORMER_ROLES = new Set(['performer']);
 
+/** The roles that can reach the credit line; the dump import stores no others. */
+export const isPerformingRole = (role: string) =>
+  [SOLOIST_ROLES, ENSEMBLE_ROLES, CONDUCTOR_ROLES, PERFORMER_ROLES].some((roles) =>
+    roles.has(role),
+  );
+
 // Order is MusicBrainz's (principal first, usually). Duplicates collapse by artist: a soloist who
 // also directs.
 export function performingCredits(credits: StoredCredit[]): PerformingCredits {

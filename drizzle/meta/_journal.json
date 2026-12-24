@@ -288,6 +288,13 @@
       "when": 1798138548804,
       "tag": "0040_without_rowid",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1798142452156,
+      "tag": "0041_import_indexes",
+      "breakpoints": true
     }
   ]
 }

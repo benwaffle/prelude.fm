@@ -81,14 +81,19 @@ const DUMP: Record<string, (string | number)[][]> = {
   track: [
     [1, 't1', 1, 1, 1, '1', 'Chaconne in D minor', 1, 901000],
     [2, 't2', 3, 1, 2, '2', 'Bonus: a pop song', 1, 210000],
+    // One classical track of five: under a quarter, so the compilation stays out.
+    [4, 't4', 1, 3, 1, '1', 'Chaconne', 1, 900000],
     [3, 't3', 2, 2, 1, '1', 'A pop song', 1, 200000],
   ],
+  // id, release, position, format, name, edits_pending, last_updated, track_count
   medium: [
-    [1, 1, 1],
-    [2, 2, 1],
+    [1, 1, 1, N, '', 0, N, 2],
+    [2, 2, 1, N, '', 0, N, 1],
+    [3, 3, 1, N, '', 0, N, 5],
   ],
   release: [
     [1, 'rel-bach', 'Bach: Partitas', 1, 1, N, N, N, N, '0028947'],
+    [3, 'rel-compilation', 'Pop with a Chaconne', 1, 3, N, N, N, N, ''],
     [2, 'rel-pop', 'A pop song (single)', 1, 2, N, N, N, N, ''],
   ],
   l_release_url: [[1, 16, 1, 1, 0, N, 0]],
@@ -277,4 +282,17 @@ test('sync writes the selection once, then only what changed', async () => {
 
   const again = await syncToTurso({ local, remote, dryRun: false, log: () => {} });
   assert.equal(again.rowsWritten, 0);
+});
+
+test('sync stops before passing the write limit', async () => {
+  const { dir, local } = await selectFixture();
+  const remote = createClient({ url: `file:${join(dir, 'limited.sqlite')}` });
+  for (const statement of await schemaStatements()) await remote.execute(statement);
+  await assert.rejects(
+    syncToTurso({ local, remote, dryRun: false, maxWrites: 10, log: () => {} }),
+    /billed writes/,
+  );
+  // Three artists at two writes each fit; three works at six do not.
+  assert.equal((await remote.execute('select count(*) as n from mb_artist')).rows[0].n, 3);
+  assert.equal((await remote.execute('select count(*) as n from mb_work')).rows[0].n, 0);
 });

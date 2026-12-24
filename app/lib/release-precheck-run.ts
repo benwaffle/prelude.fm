@@ -1,15 +1,8 @@
 // Uses the gateway's `interactive` channel: a person is waiting. Caches results so opening the
 // Inbox spends no requests.
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { db } from './db';
-import {
-  mbRecordingCredit,
-  mbWork,
-  spotifyAlbum,
-  spotifyArtist,
-  spotifyTrack,
-  trackArtists,
-} from './db/schema';
+import { mbWork, spotifyAlbum, spotifyArtist, spotifyTrack, trackArtists } from './db/schema';
 import { artistCreditOf, luceneQuote, type MbArtistCreditJson } from './musicbrainz';
 import { createMbSession, type MbSession } from './musicbrainz-session';
 import { normalizeIsrc } from './isrc';
@@ -42,16 +35,6 @@ const ISRC_CHUNK = 20;
 const URL_CHUNK = 50;
 /** Unlinked artists searched by name per album; the rest say they were not looked up. */
 export const NAME_SEARCH_LIMIT = 12;
-
-const PERFORMER_ROLES = [
-  'instrument',
-  'vocal',
-  'conductor',
-  'performing orchestra',
-  'performer',
-  'chorus master',
-  'concertmaster',
-];
 
 async function lookup<T>(run: () => Promise<T>): Promise<LookupState<T>> {
   try {
@@ -304,35 +287,14 @@ async function searchArtistByName(mb: MbSession, name: string): Promise<MbArtist
   return (result?.artists ?? []).map(candidateOf);
 }
 
-async function cacheRoleEvidence(
-  mbids: string[],
-): Promise<Map<string, { composerWorks: number; performerCredits: number }>> {
-  const out = new Map<string, { composerWorks: number; performerCredits: number }>();
-  if (mbids.length === 0) return out;
-  const [composed, performed] = await Promise.all([
-    db
-      .select({ mbid: mbWork.composerMbid, n: sql<number>`count(*)` })
-      .from(mbWork)
-      .where(inArray(mbWork.composerMbid, mbids))
-      .groupBy(mbWork.composerMbid),
-    db
-      .select({
-        mbid: mbRecordingCredit.artistMbid,
-        n: sql<number>`count(distinct ${mbRecordingCredit.recordingMbid})`,
-      })
-      .from(mbRecordingCredit)
-      .where(
-        and(
-          inArray(mbRecordingCredit.artistMbid, mbids),
-          inArray(mbRecordingCredit.role, PERFORMER_ROLES),
-        ),
-      )
-      .groupBy(mbRecordingCredit.artistMbid),
-  ]);
-  for (const mbid of mbids) out.set(mbid, { composerWorks: 0, performerCredits: 0 });
-  for (const row of composed) if (row.mbid) out.get(row.mbid)!.composerWorks = row.n;
-  for (const row of performed) out.get(row.mbid)!.performerCredits = row.n;
-  return out;
+async function composerWorkCounts(mbids: string[]): Promise<Map<string | null, number>> {
+  if (mbids.length === 0) return new Map();
+  const rows = await db
+    .select({ mbid: mbWork.composerMbid, n: sql<number>`count(*)` })
+    .from(mbWork)
+    .where(inArray(mbWork.composerMbid, mbids))
+    .groupBy(mbWork.composerMbid);
+  return new Map(rows.map((row) => [row.mbid, row.n]));
 }
 
 async function suggestArtists(mb: MbSession, seed: ReleaseSeed): Promise<ArtistSuggestion[]> {
@@ -365,7 +327,7 @@ async function suggestArtists(mb: MbSession, seed: ReleaseSeed): Promise<ArtistS
   }
 
   const mbids = [...new Set(matches.flatMap((match) => matchedMbid(match) ?? []))];
-  const evidence = await cacheRoleEvidence(mbids);
+  const composerWorks = await composerWorkCounts(mbids);
   return rows.map((row, index) => {
     const match = matches[index];
     const mbid = matchedMbid(match);
@@ -373,7 +335,7 @@ async function suggestArtists(mb: MbSession, seed: ReleaseSeed): Promise<ArtistS
     const roleEvidence: ArtistRoleEvidence | null =
       mbid && artist
         ? {
-            ...(evidence.get(mbid) ?? { composerWorks: 0, performerCredits: 0 }),
+            composerWorks: composerWorks.get(mbid) ?? 0,
             type: artist.type,
             disambiguation: artist.disambiguation,
           }

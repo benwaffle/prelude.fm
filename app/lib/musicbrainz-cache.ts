@@ -554,7 +554,7 @@ export async function drainRecordingStubs(
   const stubs = await db
     .select({ mbid: mbRecording.mbid })
     .from(mbRecording)
-    .where(eq(mbRecording.detail, 'stub'))
+    .where(sql`${mbRecording.detail} = 'stub'`)
     .limit(limit);
 
   let requests = 0;
@@ -619,7 +619,7 @@ export async function drainWorkStubs(
   const stubs = await db
     .select({ mbid: mbWork.mbid })
     .from(mbWork)
-    .where(eq(mbWork.detail, 'stub'))
+    .where(sql`${mbWork.detail} = 'stub'`)
     .orderBy(asc(mbWork.fetchedAt), asc(mbWork.mbid))
     .limit(limit);
 
