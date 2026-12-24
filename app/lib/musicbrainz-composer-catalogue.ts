@@ -1,8 +1,9 @@
 import { asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { db } from './db';
+import { jsonList } from './db/chunked';
 import { heldWorkLinks } from './db/held-work-links';
 import { catalogComposer, mbArtist, spotifyArtist } from './db/schema';
-import { lineageOf, readWorkCatalogue, readWorkNeighbourhood, subtreeOf } from './db/work-tree-sql';
+import { readWorkCatalogue, readWorkNeighbourhood } from './db/work-tree-sql';
 import { filmScoreInputs } from './film-score-inputs';
 import { FILM_COMPOSERS, filmScoreReason } from './film-scores';
 import type { CatalogComposer, CatalogWork } from './library-types';
@@ -35,22 +36,23 @@ export type ComposerCatalogue = {
 };
 
 // The composer's whole catalogue, playable or not, at the library's level (parts stay under their
-// work). One round trip: every read is handed the composer's trees as a subquery. It reads in
-// proportion to what we hold of this composer (all of Bach is ~130k recording links once the
-// dump is in), never the whole library.
+// work). The trees are walked once and their ids handed to the other reads: walking them again
+// inside each read took Turso out of memory on `[traditional]`'s 15k works. It reads in proportion
+// to what we hold of this composer (all of Bach is ~130k recording links), never the whole library.
 export async function readComposerCatalogue(composerMbid: string): Promise<ComposerCatalogue> {
   const seeds = sql`select mbid from mb_work where composer_mbid = ${composerMbid} union all select id from own_work where composer_mbid = ${composerMbid} and +mb_work_mbid is null`;
-  const tree = subtreeOf(sql`select mbid from ${lineageOf(seeds)}`);
-  const held = heldWorkLinks({ works: tree });
-  const [works, references, recorded, links, filmScoreInputOf] = await Promise.all([
-    readWorkNeighbourhood(seeds, db, { wholeTrees: true }),
-    readWorkCatalogue(sql`select mbid from ${tree}`),
+  const works = await readWorkNeighbourhood(seeds, db, { wholeTrees: true });
+  const ids = jsonList(works.map((work) => work.mbid));
+  const [references, recorded, { links, filmScoreInputOf }] = await Promise.all([
+    readWorkCatalogue(ids),
     // One row per recorded work, not per recording of it.
     db.all<{ workMbid: string }>(
-      sql`select tree.mbid as workMbid from ${tree} as tree where exists (select 1 from mb_recording_work rw where rw.work_mbid = tree.mbid)`,
+      sql`select value as workMbid from (${ids}) where exists (select 1 from mb_recording_work rw where rw.work_mbid = value)`,
     ),
-    held,
-    filmScoreInputs(sql`select spotify_track_id from (${held})`),
+    heldWorkLinks({ works: sql`(${ids})` }).then(async (links) => ({
+      links,
+      filmScoreInputOf: await filmScoreInputs(links.map((link) => link.spotifyTrackId)),
+    })),
   ]);
   const index = indexWorks(works, references);
   const catalogued = new Set(references.map((reference) => reference.workMbid));
