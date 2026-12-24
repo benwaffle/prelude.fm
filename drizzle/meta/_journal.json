@@ -281,6 +281,13 @@
       "when": 1792910974483,
       "tag": "0039_album_search",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1798138548804,
+      "tag": "0040_without_rowid",
+      "breakpoints": true
     }
   ]
 }

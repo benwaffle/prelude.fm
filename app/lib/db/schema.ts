@@ -478,7 +478,7 @@ export const mbRecordingIsrc = sqliteTable(
   ],
 );
 
-/** Usually one; a medley has several. */
+/** Usually one; a medley has several. WITHOUT ROWID (migration 0040), as are the credits and release tracks. */
 export const mbRecordingWork = sqliteTable(
   'mb_recording_work',
   {

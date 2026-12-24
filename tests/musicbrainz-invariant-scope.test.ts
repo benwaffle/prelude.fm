@@ -37,6 +37,7 @@ beforeEach(async () => {
     // Anchored to a recording the cache does not hold.
     { spotifyTrackId: 'album-broken-track', recordingMbid: 'missing', matchedBy: 'isrc' },
   ]);
+  await db.insert(schema.mbRelease).values({ mbid: 'album-broken-release', title: 'x' });
   await db.insert(schema.mbReleaseTrack).values({
     releaseMbid: 'album-broken-release',
     medium: 1,

@@ -72,11 +72,12 @@ export const MUSICBRAINZ_INVARIANTS: Invariant[] = [
     severity: 'hard',
     describes: 'A release tracklist names a recording that was never stored.',
     cheap: true,
-    table: 'mb_release_track',
+    // Walked by release: `mb_release_track` is WITHOUT ROWID.
+    table: 'mb_release',
     query: (within) => sql`
       select rt.release_mbid as id, rt.recording_mbid as detail
-      from mb_release_track rt
-      where ${within.rowid(sql`rt.rowid`)}
+      from mb_release rl join mb_release_track rt on rt.release_mbid = rl.mbid
+      where ${within.rowid(sql`rl.rowid`)}
         and not exists (select 1 from mb_recording r where r.mbid = rt.recording_mbid)
     `,
     scoped: (albums) => sql`
