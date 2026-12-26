@@ -142,9 +142,11 @@ async function enqueueAlbumTracks(albumId: string, submittedBy: string) {
 export async function enqueueReadAlbum(
   albumId: string,
   album: SpotifyAlbumMetadata,
-  albumTrackIds: string[],
+  listedTrackIds: string[],
   submittedBy: string,
 ) {
+  // Spotify can list one track twice on an album (01HV7TFznkmM7nq2E2vJgm, tracks 5 and 11).
+  const albumTrackIds = [...new Set(listedTrackIds)];
   if (albumTrackIds.length === 0) {
     return { albumId, trackIds: [] as string[], submitted: 0, alreadyQueued: 0 };
   }

@@ -312,6 +312,62 @@ test('albums a stopped crawl left queued are finished by the crawl, not the cron
   assert.deepEqual(again.calls, []);
 });
 
+test('a dropped request leaves its album queued and the rest carry on', async () => {
+  await db.insert(schema.matchQueue).values(
+    [LINKED, SEARCHED].flatMap((album) =>
+      SPOTIFY_TRACKS[album].map((t) => ({
+        spotifyId: t.id,
+        spotifyAlbumId: album,
+        submittedBy: 'crawl:mb-link',
+        status: 'pending' as const,
+      })),
+    ),
+  );
+  const source = mirror.musicBrainzMirror(webService().source);
+  const crawlWith = (musicBrainzSource: MusicBrainzSource) =>
+    crawl.runCrawl(crawl.resumeWalk(), {
+      client: fakeSpotify().client,
+      musicBrainzSource,
+      limit: Number.POSITIVE_INFINITY,
+      batchSize: 20,
+    });
+  const failingOn = (...releases: string[]): MusicBrainzSource => ({
+    ...source,
+    releaseWithRecordings: async (id) => {
+      if (releases.includes(id)) throw new Error('fetch failed');
+      return source.releaseWithRecordings(id);
+    },
+  });
+  const statuses = async () =>
+    Object.fromEntries(
+      (await db.select().from(schema.matchQueue)).map((row) => [row.spotifyAlbumId, row.status]),
+    );
+
+  const first = await crawlWith(failingOn('release-linked'));
+  assert.equal(first.stopped, null);
+  assert.equal(first.albumsInterrupted, 1);
+  assert.deepEqual(await statuses(), { [LINKED]: 'pending', [SEARCHED]: 'matched' });
+
+  const nothingDone = await crawlWith(failingOn('release-linked'));
+  assert.equal(nothingDone.stopped, 'fetch failed', 'a batch that got nowhere stops the run');
+
+  assert.equal((await crawlWith(source)).albumsInterrupted, 0);
+  assert.deepEqual(await statuses(), { [LINKED]: 'matched', [SEARCHED]: 'matched' });
+});
+
+test('a track Spotify lists twice on an album is queued once', async () => {
+  const spotify = fakeSpotify();
+  const albums = spotify.client.albums;
+  spotify.client.albums = async (ids) =>
+    (await albums(ids)).map(
+      (album) => album && { ...album, trackIds: [...album.trackIds, album.trackIds[0]] },
+    );
+  const progress = await run(crawl.linkedAlbumWalk(), spotify.client).done;
+  assert.equal(progress.stopped, null);
+  assert.equal(progress.tracksMatched, 2);
+  assert.equal((await db.select().from(schema.matchQueue)).length, 2);
+});
+
 test('a refusal from Spotify stops the run without recording the batch', async () => {
   const spotify = fakeSpotify();
   spotify.client.albums = async () => {

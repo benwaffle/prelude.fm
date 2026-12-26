@@ -136,18 +136,18 @@ export async function catalogedComposerMbids(
   database: DatabaseExecutor = db,
 ): Promise<Set<string>> {
   if (composerMbids.length === 0) return new Set();
+  // Stops at a composer's first numbered work; a join would read all of Bach.
   const rows = await database
-    .selectDistinct({ composerMbid: mbWork.composerMbid })
-    .from(mbWork)
-    .innerJoin(mbWorkCatalogue, eq(mbWorkCatalogue.workMbid, mbWork.mbid))
-    .innerJoin(mbArtist, eq(mbArtist.mbid, mbWork.composerMbid))
+    .select({ composerMbid: mbArtist.mbid })
+    .from(mbArtist)
     .where(
       and(
-        sql`${mbWork.composerMbid} in (${jsonList(composerMbids)})`,
+        sql`${mbArtist.mbid} in (${jsonList(composerMbids)})`,
         notLike(mbArtist.name, '[%'),
+        sql`exists (select 1 from ${mbWork} join ${mbWorkCatalogue} on ${mbWorkCatalogue.workMbid} = ${mbWork.mbid} where ${mbWork.composerMbid} = ${mbArtist.mbid})`,
       ),
     );
-  return new Set(rows.map((row) => row.composerMbid!));
+  return new Set(rows.map((row) => row.composerMbid));
 }
 
 // Specific MusicBrainz evidence outranks the parser; a work relation alone is not evidence.

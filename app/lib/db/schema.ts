@@ -188,6 +188,7 @@ export const spotifyArtist = sqliteTable('spotify_artist', {
   >(),
 });
 
+/** WITHOUT ROWID (migration 0042). */
 export const trackArtists = sqliteTable(
   'track_artists',
   {
@@ -227,10 +228,8 @@ export const matchQueue = sqliteTable(
     pipelineCompletedAt: integer('pipeline_completed_at', { mode: 'timestamp_ms' }),
   },
   (table) => [
-    index('match_queue_status_idx').on(table.status),
     index('match_queue_album_idx').on(table.spotifyAlbumId),
     index('match_queue_status_album_idx').on(table.status, table.spotifyAlbumId),
-    index('match_queue_pipeline_outcome_idx').on(table.pipelineOutcome),
   ],
 );
 
@@ -607,10 +606,7 @@ export const trackRecording = sqliteTable(
       .default(sql`(cast(unixepoch('subsecond') * 1000 as integer))`)
       .notNull(),
   },
-  (table) => [
-    index('track_recording_recording_idx').on(table.recordingMbid),
-    index('track_recording_matched_by_idx').on(table.matchedBy),
-  ],
+  (table) => [index('track_recording_recording_idx').on(table.recordingMbid)],
 );
 
 // Human and bot edits are recorded identically. `outcome` stays `pending` until the edit is seen to

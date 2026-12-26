@@ -230,6 +230,7 @@ async function writeAnchors(
   );
 
   let written = 0;
+  const changed: (typeof trackRecording.$inferInsert)[] = [];
   for (const row of rows) {
     const held = existing.get(row.spotifyTrackId);
     // Already says exactly this: rewriting it would only move `matched_at`.
@@ -255,14 +256,22 @@ async function writeAnchors(
       }
       report.replaced++;
     }
+    changed.push({ ...row, matchedAt: new Date() });
+    written++;
+  }
+  if (changed.length > 0) {
     await db
       .insert(trackRecording)
-      .values({ ...row, matchedAt: new Date() })
+      .values(changed)
       .onConflictDoUpdate({
         target: trackRecording.spotifyTrackId,
-        set: { ...row, matchedAt: new Date() },
+        set: {
+          recordingMbid: sql`excluded.recording_mbid`,
+          isrc: sql`excluded.isrc`,
+          matchedBy: sql`excluded.matched_by`,
+          matchedAt: sql`excluded.matched_at`,
+        },
       });
-    written++;
   }
   return written;
 }

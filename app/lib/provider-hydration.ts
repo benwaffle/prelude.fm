@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import type { Track } from '@spotify/web-api-ts-sdk';
 import { db, type DatabaseExecutor } from './db';
 import { spotifyAlbum, spotifyArtist, spotifyTrack, trackArtists } from './db/schema';
@@ -47,39 +48,58 @@ export async function hydrateProviderAlbum(
   for (const track of tracks) {
     for (const artist of track.artists ?? []) artists.set(artist.id, artist.name);
   }
-  for (const [spotifyId, name] of artists) {
+  if (artists.size > 0) {
     await database
       .insert(spotifyArtist)
-      .values({ spotifyId, name, popularity: null, images: null })
+      .values(
+        [...artists].map(([spotifyId, name]) => ({
+          spotifyId,
+          name,
+          popularity: null,
+          images: null,
+        })),
+      )
       .onConflictDoNothing();
   }
 
-  for (const track of tracks) {
-    // Only write the ISRC when Spotify gave one, so a payload that omits it cannot erase a stored
-    // value.
-    const spotifyIsrc = normalizeIsrc(track.external_ids?.isrc);
-    const isrc = spotifyIsrc ? { isrc: spotifyIsrc } : {};
-    const values = {
-      spotifyId: track.id,
-      title: track.name,
-      trackNumber: track.track_number,
-      discNumber: track.disc_number,
-      durationMs: track.duration_ms,
-      popularity: track.popularity ?? null,
-      spotifyAlbumId: album.id,
-      ...isrc,
-    };
+  if (tracks.length > 0) {
     await database
       .insert(spotifyTrack)
-      .values(values)
-      .onConflictDoUpdate({ target: spotifyTrack.spotifyId, set: values });
+      .values(
+        tracks.map((track) => ({
+          spotifyId: track.id,
+          title: track.name,
+          trackNumber: track.track_number,
+          discNumber: track.disc_number,
+          durationMs: track.duration_ms,
+          popularity: track.popularity ?? null,
+          spotifyAlbumId: album.id,
+          isrc: normalizeIsrc(track.external_ids?.isrc) || null,
+        })),
+      )
+      .onConflictDoUpdate({
+        target: spotifyTrack.spotifyId,
+        set: {
+          title: sql`excluded.title`,
+          trackNumber: sql`excluded.track_number`,
+          discNumber: sql`excluded.disc_number`,
+          durationMs: sql`excluded.duration_ms`,
+          popularity: sql`excluded.popularity`,
+          spotifyAlbumId: sql`excluded.spotify_album_id`,
+          // A payload that omits the ISRC cannot erase a stored one.
+          isrc: sql`coalesce(excluded.isrc, ${spotifyTrack.isrc})`,
+        },
+      });
+  }
 
-    for (const artist of track.artists ?? []) {
-      await database
-        .insert(trackArtists)
-        .values({ spotifyTrackId: track.id, spotifyArtistId: artist.id })
-        .onConflictDoNothing();
-    }
+  const credits = tracks.flatMap((track) =>
+    (track.artists ?? []).map((artist) => ({
+      spotifyTrackId: track.id,
+      spotifyArtistId: artist.id,
+    })),
+  );
+  if (credits.length > 0) {
+    await database.insert(trackArtists).values(credits).onConflictDoNothing();
   }
 
   return { tracks: tracks.length, artists: artists.size };

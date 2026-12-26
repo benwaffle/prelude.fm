@@ -11,6 +11,7 @@
 // Runs here, never on Vercel. Resumable: rerun the same command after a stop. Needs
 // TURSO_DATABASE_URL (+ TURSO_AUTH_TOKEN), SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET.
 import { defineScript, UsageError } from './lib/cli';
+import { retryDatabaseRequests } from './lib/retry-database';
 
 const STEPS = ['all', 'resume', 'links', 'isrc', 'report'] as const;
 
@@ -30,6 +31,7 @@ defineScript(
     if (!STEPS.includes(step))
       throw new UsageError(`Unknown step ${step}; one of ${STEPS.join(', ')}`);
 
+    retryDatabaseRequests();
     const [{ db }, { sql }, crawl] = await Promise.all([
       import('@/lib/db'),
       import('drizzle-orm'),
@@ -109,7 +111,7 @@ defineScript(
             `  ${p.subjects} ${walk.name === 'isrc' ? 'releases' : 'albums'} · ` +
               `${p.albumsRead} read, ${p.albumsMissing} not on Spotify · tracks ` +
               `${p.tracksMatched} ready, ${p.tracksUnresolved} unresolved, ` +
-              `${p.tracksNotClassical} not classical, ${p.tracksFailed} failed · ` +
+              `${p.tracksNotClassical} not classical, ${p.tracksFailed} failed · ${p.albumsInterrupted} albums interrupted · ` +
               `${p.spotifyRequests} Spotify, ${p.musicbrainzRequests} MusicBrainz requests · ` +
               `${(p.albumsRead / Math.max(minutes, 1 / 60)).toFixed(0)} albums/min`,
           );

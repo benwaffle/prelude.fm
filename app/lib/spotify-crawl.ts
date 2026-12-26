@@ -46,6 +46,23 @@ export async function spotifyAppCrawlClient(): Promise<SpotifyCrawlClient> {
 }
 
 const MAX_ATTEMPTS = 5;
+/** Albums in flight at once: a pass is mostly waiting on the database. */
+const CONCURRENCY = 4;
+
+/** Drizzle's own message is the whole statement; the database's reason is its cause. */
+function rootMessage(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  return error.cause ? rootMessage(error.cause) : error.message;
+}
+
+async function inParallel<T>(items: T[], run: (item: T) => Promise<unknown>) {
+  const queue = [...items];
+  await Promise.all(
+    Array.from({ length: CONCURRENCY }, async () => {
+      for (let item = queue.shift(); item !== undefined; item = queue.shift()) await run(item);
+    }),
+  );
+}
 
 export type CrawlAlbumsResult = {
   /** Each album asked for that Spotify returned, under the ID Spotify gave it. */
@@ -53,7 +70,9 @@ export type CrawlAlbumsResult = {
   /** IDs Spotify has no album for. */
   missing: string[];
   processed: AlbumProcessResult[];
-  /** Set by a retryable failure (a rate limit, a spent MusicBrainz budget): stop the run. */
+  /** Albums whose pass an error cut short; still queued. */
+  interrupted: number;
+  /** Why nothing in the batch got done: stop the run. */
   stopped: string | null;
   spotifyRequests: number;
   musicbrainzRequests: number;
@@ -75,6 +94,7 @@ export async function crawlAlbums(
     read: [],
     missing: [],
     processed: [],
+    interrupted: 0,
     stopped: null,
     spotifyRequests: 0,
     musicbrainzRequests: 0,
@@ -90,7 +110,7 @@ export async function crawlAlbums(
       continue;
     }
     const trackIds = album.moreTracks ? await client.albumTrackIds(album.id) : album.trackIds;
-    read.push({ album, trackIds });
+    read.push({ album, trackIds: [...new Set(trackIds)] });
     result.read.push({ requested: unique[index], albumId: album.id });
   }
 
@@ -115,30 +135,36 @@ export async function crawlAlbums(
   );
 
   const owner = `crawl-${crypto.randomUUID()}`;
-  for (const { album, trackIds } of read) {
-    await enqueueReadAlbum(album.id, album, trackIds, submittedBy);
-  }
-  for (const { album } of read) {
-    const claim = await claimPendingAlbum(album.id, owner, MAX_ATTEMPTS);
-    if (!claim) continue;
-    const processed = await processQueuedAlbum(album.id, owner, claim.trackIds, {
-      musicBrainzSource,
-      // An album this batch read is not read again; anything else would be.
-      readAlbum: async (id) => {
-        const held = prefetched.get(id);
-        if (held) return held;
-        const spotify = await import('./spotify-app-client');
-        return spotify.getSpotifyAlbumTracks(id);
-      },
-    });
-    result.processed.push(processed);
-    result.musicbrainzRequests += processed.musicbrainz?.requests ?? 0;
-    const retryable = processed.errors.find((error) => error.retryable);
-    if (retryable) {
-      result.stopped = retryable.message;
-      break;
+  await inParallel(read, ({ album, trackIds }) =>
+    enqueueReadAlbum(album.id, album, trackIds, submittedBy),
+  );
+  // A dropped database request or a spent MusicBrainz budget leaves its album queued for `resume`;
+  // only a batch that got nothing done stops the run.
+  let interruption = '';
+  await inParallel(read, async ({ album }) => {
+    try {
+      const claim = await claimPendingAlbum(album.id, owner, MAX_ATTEMPTS);
+      if (!claim) return;
+      const processed = await processQueuedAlbum(album.id, owner, claim.trackIds, {
+        musicBrainzSource,
+        // An album this batch read is not read again; anything else would be.
+        readAlbum: async (id) => {
+          const held = prefetched.get(id);
+          if (held) return held;
+          const spotify = await import('./spotify-app-client');
+          return spotify.getSpotifyAlbumTracks(id);
+        },
+      });
+      result.musicbrainzRequests += processed.musicbrainz?.requests ?? 0;
+      const retryable = processed.errors.find((error) => error.retryable);
+      if (retryable) throw new Error(retryable.message);
+      result.processed.push(processed);
+    } catch (error) {
+      result.interrupted++;
+      interruption = rootMessage(error);
     }
-  }
+  });
+  if (result.interrupted > 0 && result.processed.length === 0) result.stopped = interruption;
 
   result.spotifyRequests = client.requests() - before;
   return result;
@@ -440,6 +466,7 @@ export type CrawlProgress = {
   tracksUnresolved: number;
   tracksNotClassical: number;
   tracksFailed: number;
+  albumsInterrupted: number;
   spotifyRequests: number;
   musicbrainzRequests: number;
   elapsedMs: number;
@@ -468,6 +495,7 @@ export async function runCrawl(
     tracksUnresolved: 0,
     tracksNotClassical: 0,
     tracksFailed: 0,
+    albumsInterrupted: 0,
     spotifyRequests: 0,
     musicbrainzRequests: 0,
     elapsedMs: 0,
@@ -493,13 +521,14 @@ export async function runCrawl(
     } catch (error) {
       // Spotify refusing for longer than a polite wait, or the database dropping out: nothing of
       // this batch was recorded, so a rerun repeats it.
-      progress.stopped = error instanceof Error ? error.message : String(error);
+      progress.stopped = rootMessage(error);
       break;
     }
 
     progress.subjects += batch.subjects;
     progress.albumsRead += result.read.length;
     progress.albumsMissing += result.missing.length;
+    progress.albumsInterrupted += result.interrupted;
     for (const album of result.processed) {
       unchecked.push(album.albumId);
       progress.tracksMatched += album.matched;
