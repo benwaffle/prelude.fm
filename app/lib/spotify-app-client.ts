@@ -214,11 +214,25 @@ export async function getSpotifyAlbumTrackIds(albumId: string) {
   return trackIds;
 }
 
+/** Spotify can list one track twice on an album (01HV7TFznkmM7nq2E2vJgm): it counts once. */
+export function withDistinctTracks(
+  album: SpotifyAlbumMetadata,
+  listedTrackIds: string[],
+): { album: SpotifyAlbumMetadata; trackIds: string[] } {
+  const trackIds = [...new Set(listedTrackIds)];
+  const repeats = listedTrackIds.length - trackIds.length;
+  const total = album.total_tracks;
+  return { album: { ...album, total_tracks: total && total - repeats }, trackIds };
+}
+
+export async function getSpotifyAlbumWithTrackIds(albumId: string) {
+  return withDistinctTracks(
+    ...(await Promise.all([getSpotifyAlbumMetadata(albumId), getSpotifyAlbumTrackIds(albumId)])),
+  );
+}
+
 export async function getSpotifyAlbumTracks(albumId: string) {
-  const [album, trackIds] = await Promise.all([
-    getSpotifyAlbumMetadata(albumId),
-    getSpotifyAlbumTrackIds(albumId),
-  ]);
+  const { album, trackIds } = await getSpotifyAlbumWithTrackIds(albumId);
   const tracks = await getSpotifyTracksByIds(trackIds);
   return { album, tracks };
 }

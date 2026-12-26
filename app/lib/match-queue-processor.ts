@@ -1,8 +1,7 @@
 import { db } from '@/lib/db';
 import { matchQueue, spotifyAlbum, trackRecording } from '@/lib/db/schema';
 import {
-  getSpotifyAlbumMetadata,
-  getSpotifyAlbumTrackIds,
+  getSpotifyAlbumWithTrackIds,
   getSpotifyAlbumTracks,
   getSpotifyTracksByIds,
 } from '@/lib/spotify-app-client';
@@ -131,22 +130,17 @@ async function setQueueStatus(
 }
 
 async function enqueueAlbumTracks(albumId: string, submittedBy: string) {
-  const [album, albumTrackIds] = await Promise.all([
-    getSpotifyAlbumMetadata(albumId),
-    getSpotifyAlbumTrackIds(albumId),
-  ]);
-  return enqueueReadAlbum(albumId, album, albumTrackIds, submittedBy);
+  const { album, trackIds } = await getSpotifyAlbumWithTrackIds(albumId);
+  return enqueueReadAlbum(albumId, album, trackIds, submittedBy);
 }
 
 /** Queues an album already read from Spotify, so a bulk reader can batch the reads. */
 export async function enqueueReadAlbum(
   albumId: string,
   album: SpotifyAlbumMetadata,
-  listedTrackIds: string[],
+  albumTrackIds: string[],
   submittedBy: string,
 ) {
-  // Spotify can list one track twice on an album (01HV7TFznkmM7nq2E2vJgm, tracks 5 and 11).
-  const albumTrackIds = [...new Set(listedTrackIds)];
   if (albumTrackIds.length === 0) {
     return { albumId, trackIds: [] as string[], submitted: 0, alreadyQueued: 0 };
   }

@@ -371,17 +371,20 @@ test('a dropped request leaves its album queued and the rest carry on', async ()
   assert.deepEqual(await statuses(), { [LINKED]: 'matched', [SEARCHED]: 'matched' });
 });
 
-test('a track Spotify lists twice on an album is queued once', async () => {
+test('a track Spotify lists twice on an album is queued and counted once', async () => {
   const spotify = fakeSpotify();
   const albums = spotify.client.albums;
   spotify.client.albums = async (ids) =>
     (await albums(ids)).map(
-      (album) => album && { ...album, trackIds: [...album.trackIds, album.trackIds[0]] },
+      (album) =>
+        album && { ...album, total_tracks: 3, trackIds: [...album.trackIds, album.trackIds[0]] },
     );
   const progress = await run(crawl.linkedAlbumWalk(), spotify.client).done;
   assert.equal(progress.stopped, null);
   assert.equal(progress.tracksMatched, 2);
   assert.equal((await db.select().from(schema.matchQueue)).length, 2);
+  const [stored] = await db.select().from(schema.spotifyAlbum);
+  assert.equal(stored.spotifyTrackTotal, 2);
 });
 
 test('a refusal from Spotify stops the run without recording the batch', async () => {

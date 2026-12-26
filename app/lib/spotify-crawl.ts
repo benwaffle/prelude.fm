@@ -23,7 +23,11 @@ import {
 } from './match-queue-processor';
 import { SPOTIFY_ALBUM_URL_PREFIX } from './musicbrainz-mirror';
 import type { MusicBrainzSource } from './musicbrainz-source';
-import type { SpotifyAlbumMetadata, SpotifyAlbumWithTrackIds } from './spotify-app-client';
+import {
+  withDistinctTracks,
+  type SpotifyAlbumMetadata,
+  type SpotifyAlbumWithTrackIds,
+} from './spotify-app-client';
 
 export type SpotifyCrawlClient = {
   albums(ids: string[]): Promise<(SpotifyAlbumWithTrackIds | null)[]>;
@@ -110,7 +114,7 @@ export async function crawlAlbums(
       continue;
     }
     const trackIds = album.moreTracks ? await client.albumTrackIds(album.id) : album.trackIds;
-    read.push({ album, trackIds: [...new Set(trackIds)] });
+    read.push(withDistinctTracks(album, trackIds));
     result.read.push({ requested: unique[index], albumId: album.id });
   }
 
