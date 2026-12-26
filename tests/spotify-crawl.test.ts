@@ -312,6 +312,22 @@ test('albums a stopped crawl left queued are finished by the crawl, not the cron
   assert.deepEqual(again.calls, []);
 });
 
+test('of the albums carrying a recording, the one nearest the release is read', async () => {
+  const spotify = fakeSpotify();
+  const search = spotify.client.searchTracksByIsrc;
+  spotify.client.searchTracksByIsrc = async (isrc) =>
+    (await search(isrc)).flatMap((hit) => [
+      { ...hit, album: { ...hit.album, id: 'AAAAAAAAAAAAAAAAAAAAA0', total_tracks: 100 } },
+      { ...hit, album: { ...hit.album, total_tracks: 2 } },
+    ]);
+  const progress = await run(crawl.isrcSearchWalk(spotify.client), spotify.client).done;
+  assert.equal(progress.stopped, null);
+  assert.deepEqual(
+    spotify.calls.filter((call) => call.startsWith('albums')),
+    [`albums ${SEARCHED}`],
+  );
+});
+
 test('a dropped request leaves its album queued and the rest carry on', async () => {
   await db.insert(schema.matchQueue).values(
     [LINKED, SEARCHED].flatMap((album) =>

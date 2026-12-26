@@ -28,6 +28,8 @@ Production application deploys occur by pushing commits to `master` and letting 
 
 `pnpm mb:dump download`, `select`, then `sync` copy the classical part of a MusicBrainz export into the same `mb_*` tables. `select` builds a local SQLite file; `sync` writes only the rows that differ.
 
+A composer is classical if our list has them or a MusicBrainz catalogue is mostly their work. MusicBrainz also types song lists as catalogues (every song of an NHK programme, for one); `select` logs the ones it ignores.
+
 It leaves some data out on purpose, to stay within Turso's monthly writes: releases where under a quarter of the tracks are classical, and credits for roles the credit line never shows (producer, engineer, editor). Absence from the import is not evidence that MusicBrainz lacks the data.
 
 Turso bills one write per row and one per index entry. Run `sync --dry-run` for the billed count, then `sync --max-writes <n>`, which stops before passing the limit. The limit applies to one run, so runs split with `--table` need limits that add up to the budget.

@@ -294,7 +294,7 @@ export function linkedAlbumWalk(): CrawlWalk {
   };
 }
 
-export type IsrcSearchCandidate = { releaseMbid: string; isrcs: string[] };
+export type IsrcSearchCandidate = { releaseMbid: string; isrcs: string[]; trackCount: number };
 
 /** The first track's ISRC, and one from the middle in case Spotify files the first elsewhere. */
 export function isrcsToSearch(tracks: { isrc: string }[]): string[] {
@@ -314,8 +314,9 @@ export async function isrcSearchCandidates(
   const candidates: IsrcSearchCandidate[] = [];
   let cursor = after;
   for (;;) {
-    const page = await db.all<{ mbid: string }>(sql`
-      select r.mbid from mb_release r
+    const page = await db.all<{ mbid: string; trackCount: number }>(sql`
+      select r.mbid, (select count(*) from mb_release_track t where t.release_mbid = r.mbid) as trackCount
+        from mb_release r
        where r.mbid > ${cursor}
          and not exists (select 1 from mb_release_url u where u.release_mbid = r.mbid
                and u.url > ${SPOTIFY_ALBUM_URL_PREFIX} and u.url < ${SPOTIFY_ALBUM_URL_END}
@@ -337,11 +338,11 @@ export async function isrcSearchCandidates(
       byRelease.set(track.releaseMbid, [...(byRelease.get(track.releaseMbid) ?? []), track]);
     }
 
-    for (const { mbid } of page) {
+    for (const { mbid, trackCount } of page) {
       cursor = mbid;
       // A release without ISRCs has nothing to search by; it is passed over, not recorded.
       const isrcs = isrcsToSearch(byRelease.get(mbid) ?? []);
-      if (isrcs.length > 0) candidates.push({ releaseMbid: mbid, isrcs });
+      if (isrcs.length > 0) candidates.push({ releaseMbid: mbid, isrcs, trackCount });
       if (candidates.length >= limit) return { candidates, cursor, done: false };
     }
     if (page.length < PAGE) return { candidates, cursor, done: true };
@@ -378,7 +379,7 @@ export function isrcSearchWalk(client: SpotifyCrawlClient): CrawlWalk {
       const before = client.requests();
       const rows: (typeof spotifyCrawl.$inferInsert)[] = [];
       const found = new Set<string>();
-      for (const { releaseMbid, isrcs } of page.candidates) {
+      for (const { releaseMbid, isrcs, trackCount } of page.candidates) {
         const held = isrcs.flatMap((isrc) => heldAlbums.get(isrc) ?? []);
         if (held.length > 0) {
           rows.push({
@@ -396,13 +397,15 @@ export function isrcSearchWalk(client: SpotifyCrawlClient): CrawlWalk {
         for (const isrc of isrcs) {
           searched.push(isrc);
           const hits = await client.searchTracksByIsrc(isrc);
-          albums = [
-            ...new Set(
-              hits
-                .filter((hit) => normalizeIsrc(hit.external_ids?.isrc) === isrc && hit.album?.id)
-                .map((hit) => hit.album.id),
-            ),
-          ].sort();
+          const carrying = hits
+            .filter((hit) => normalizeIsrc(hit.external_ids?.isrc) === isrc && hit.album?.id)
+            .map((hit) => hit.album);
+          // The recording is on compilations too, about four albums a search. The release's own
+          // album is the one nearest its length.
+          const distance = (album: (typeof carrying)[number]) =>
+            Math.abs((album.total_tracks ?? Infinity) - trackCount);
+          carrying.sort((a, b) => distance(a) - distance(b) || a.id.localeCompare(b.id));
+          albums = carrying.slice(0, 1).map((album) => album.id);
           if (albums.length > 0) break;
         }
         albums.forEach((album) => found.add(album));

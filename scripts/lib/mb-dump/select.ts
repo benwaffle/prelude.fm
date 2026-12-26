@@ -281,39 +281,88 @@ export async function selectClassical(options: SelectOptions) {
       listedComposers++;
     }
   }
-  for (const work of seriesOf.keys()) {
-    const composer = composerIdOf(work);
-    if (composer !== null) composers.add(composer);
+  // [traditional], [anonymous] and the like stand for many people, so they make nothing classical.
+  const placeholders = new Set<number>();
+  for await (const row of rawRows(dir, 'artist')) {
+    if (row[2].startsWith('[')) placeholders.add(Number(row[0]));
   }
-  log(`${time()} ${composers.size} classical composers (${listedComposers} from our list)`);
-
-  const indexWorks = new Set<number>();
-  for (const work of artistWork.keys()) {
-    const composer = composerIdOf(work);
-    if (composer !== null && composers.has(composer)) indexWorks.add(work);
-  }
-  // Parts often carry no composer of their own; the whole tree comes with the work, and so do
-  // the works it is a part of.
-  const pending = [...indexWorks];
-  while (pending.length > 0) {
-    const work = pending.pop()!;
-    for (const related of [
-      ...(childrenOf.get(work) ?? []),
-      ...(parentsOf.get(work) ?? []).map((parent) => parent.parent),
-    ]) {
-      if (!indexWorks.has(related) && works.has(related)) {
-        indexWorks.add(related);
-        pending.push(related);
-      }
+  // The composer of the nearest work up the tree that names one: parts often carry none.
+  const ownerOf = (id: number): number | null => {
+    const seen = new Set<number>();
+    for (let work: number | undefined = id; work !== undefined && !seen.has(work); ) {
+      seen.add(work);
+      const composer = composerIdOf(work);
+      if (composer !== null) return composer;
+      work = parentsOf.get(work)?.find((parent) => works.has(parent.parent))?.parent;
+    }
+    return null;
+  };
+  // MusicBrainz also files song lists as catalogues (one is every song of an NHK programme). A
+  // composer's catalogue is mostly that composer's; the rest number nothing and vouch for nobody.
+  const seriesOwners = new Map<number, Map<number, number>>();
+  const seriesSizes = new Map<number, number>();
+  for (const [work, entries] of seriesOf) {
+    const owner = ownerOf(work);
+    for (const { series } of entries) {
+      seriesSizes.set(series, (seriesSizes.get(series) ?? 0) + 1);
+      if (owner === null) continue;
+      const owners = seriesOwners.get(series) ?? new Map<number, number>();
+      owners.set(owner, (owners.get(owner) ?? 0) + 1);
+      seriesOwners.set(series, owners);
     }
   }
+  const dropped: string[] = [];
+  for (const [series, size] of seriesSizes) {
+    const main = [...(seriesOwners.get(series) ?? [])].find(([, count]) => count * 2 > size)?.[0];
+    if (main !== undefined && !placeholders.has(main)) composers.add(main);
+    else {
+      dropped.push(`${catalogueSeries.get(series)!.name} (${size})`);
+      catalogueSeries.delete(series);
+    }
+  }
+  for (const [work, entries] of seriesOf) {
+    const kept = entries.filter(({ series }) => catalogueSeries.has(series));
+    if (kept.length > 0) seriesOf.set(work, kept);
+    else seriesOf.delete(work);
+  }
+  for (const placeholder of placeholders) composers.delete(placeholder);
+  log(`${time()} ${dropped.length} catalogues of no one composer: ${dropped.join(', ')}`);
+  log(`${time()} ${composers.size} classical composers (${listedComposers} from our list)`);
+
+  // Their works with every part, short of a part someone else wrote.
+  const classicalWorks = new Set<number>();
+  for (const work of artistWork.keys()) {
+    const composer = composerIdOf(work);
+    if (composer !== null && composers.has(composer)) classicalWorks.add(work);
+  }
+  const pending = [...classicalWorks];
+  while (pending.length > 0) {
+    for (const part of childrenOf.get(pending.pop()!) ?? []) {
+      if (classicalWorks.has(part) || !works.has(part) || composerIdOf(part) !== null) continue;
+      classicalWorks.add(part);
+      pending.push(part);
+    }
+  }
+  // What they are a part of comes too, but not its other parts: a musical that borrows an aria
+  // would bring all its songs.
+  const indexWorks = new Set<number>();
+  const addWithParents = (start: number) => {
+    const line = [start];
+    while (line.length > 0) {
+      const work = line.pop()!;
+      if (indexWorks.has(work) || !works.has(work)) continue;
+      indexWorks.add(work);
+      for (const { parent } of parentsOf.get(work) ?? []) line.push(parent);
+    }
+  };
+  for (const work of classicalWorks) addWithParents(work);
   log(`${time()} ${indexWorks.size} works in the index`);
 
   // ---- recordings that perform them, and the releases carrying those -------------------------
   const isPerformance = (link: number) => linkTypes.get(linkType.get(link))?.name === 'performance';
   const classicalRecordings = new Set<number>();
   for await (const row of rawRows(dir, 'l_recording_work')) {
-    if (isPerformance(Number(row[1])) && indexWorks.has(Number(row[3]))) {
+    if (isPerformance(Number(row[1])) && classicalWorks.has(Number(row[3]))) {
       classicalRecordings.add(Number(row[2]));
     }
   }
@@ -410,13 +459,7 @@ export async function selectClassical(options: SelectOptions) {
   // A medley's other work, or a non-classical track on a classical release: stored like any work
   // a cached release names, so a performance never points at a work we lack. The works it is a
   // part of come too, or its parent would be one we lack.
-  const performed = [...performedWorks];
-  while (performed.length > 0) {
-    const work = performed.pop()!;
-    if (indexWorks.has(work) || !works.has(work)) continue;
-    indexWorks.add(work);
-    for (const { parent } of parentsOf.get(work) ?? []) performed.push(parent);
-  }
+  for (const work of performedWorks) addWithParents(work);
   performedWorks.clear();
 
   const artists = new Set<number>(composers);

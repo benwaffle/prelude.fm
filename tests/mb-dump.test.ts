@@ -45,9 +45,17 @@ const DUMP: Record<string, (string | number)[][]> = {
   ],
   link_attribute: [[15, 2, N]],
   link_attribute_text_value: [[14, 1, 'BWV 1004']],
-  series: [[1, 'series-bwv', 'Bach-Werke-Verzeichnis', '', 1]],
+  series: [
+    [1, 'series-bwv', 'Bach-Werke-Verzeichnis', '', 1],
+    // A song list MusicBrainz types as a catalogue: half Bach, half pop, so nobody's.
+    [2, 'series-songs', 'Songs of a TV show', '', 1],
+  ],
   // id, link, entity0, entity1, edits_pending, last_updated, link_order
-  l_series_work: [[1, 14, 1, 1, 0, N, 0]],
+  l_series_work: [
+    [1, 14, 1, 1, 0, N, 0],
+    [2, 14, 2, 1, 0, N, 0],
+    [3, 14, 2, 3, 0, N, 0],
+  ],
   work: [
     [1, 'work-partita', 'Partita no. 2 in D minor, BWV 1004', 1],
     [2, 'work-chaconne', 'Partita no. 2: V. Chaconne', N],
@@ -209,8 +217,11 @@ test('selects catalogued composers, their works and the releases that perform th
     ],
   );
   assert.deepEqual(
-    { ...local.prepare('select system, number from mb_work_catalogue').get() },
-    { system: 'BWV', number: '1004' },
+    local
+      .prepare('select system, number from mb_work_catalogue')
+      .all()
+      .map((row) => ({ ...row })),
+    [{ system: 'BWV', number: '1004' }],
   );
   assert.deepEqual(
     local
