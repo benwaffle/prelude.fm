@@ -39,7 +39,7 @@ export function Arrangements({
     />
   ));
   return (
-    <section>
+    <section className={layout === 'grid' ? 'pt-[30px] pb-[6px]' : undefined}>
       {heading(query.data.length)}
       {layout === 'row' ? (
         tiles

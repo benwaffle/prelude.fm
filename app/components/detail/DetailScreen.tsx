@@ -19,6 +19,7 @@ import {
 import { Icon } from '../Icon';
 import { AddToQueueButton } from '../queue/AddToQueueButton';
 import { LoadFailure } from '../LoadFailure';
+import { Arrangements } from '../work/Arrangements';
 import { CoverArt, WorkPlate } from '../work/CoverArt';
 import { MovementList } from '../work/MovementList';
 import { RecordingTile } from '../work/RecordingTile';
@@ -113,6 +114,16 @@ export function DetailScreen({
         <OtherRecordings workId={workId} others={detail.others} />
       )}
 
+      <Arrangements
+        workId={workId}
+        layout="grid"
+        heading={(count) => (
+          <SectionHeading title="Arrangements and versions">
+            {count} recording{count !== 1 ? 's' : ''}
+          </SectionHeading>
+        )}
+      />
+
       {work.composerFull &&
         (more.status === 'loading' ? (
           <Loading>Looking for more by {work.composerFull}…</Loading>
@@ -139,6 +150,18 @@ export function DetailScreen({
 
 function Loading({ children }: { children: ReactNode }) {
   return <p className="pt-9 font-display text-[15px] text-muted italic">{children}</p>;
+}
+
+function SectionHeading({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="mb-6 flex items-center gap-[14px]">
+      <span className="font-display text-2xl font-medium italic">{title}</span>
+      <span className="h-px flex-1 bg-rule" />
+      <span className="font-meta text-[11px] tracking-[0.12em] text-muted uppercase">
+        {children}
+      </span>
+    </div>
+  );
 }
 
 function Hero({
@@ -259,23 +282,17 @@ function Hero({
 function OtherRecordings({ workId, others }: { workId: string; others: RecordingSummary[] }) {
   return (
     <section className="pt-[30px] pb-[6px] max-[900px]:pt-[22px] max-[900px]:pb-1">
-      <div className="mb-6 flex items-center gap-[14px]">
-        <span className="font-display text-2xl font-medium italic">
-          Other recordings of this work
-        </span>
-        <span className="h-px flex-1 bg-rule" />
-        <span className="font-meta text-[11px] tracking-[0.12em] text-muted uppercase">
-          {others.length} alternative{others.length !== 1 ? 's' : ''}
-          {others.every((r) => r.popularity === null) && (
-            <span
-              title="MusicBrainz recordings have no comparable popularity score"
-              className="ml-2 text-accent"
-            >
-              · unranked
-            </span>
-          )}
-        </span>
-      </div>
+      <SectionHeading title="Other recordings of this work">
+        {others.length} alternative{others.length !== 1 ? 's' : ''}
+        {others.every((r) => r.popularity === null) && (
+          <span
+            title="MusicBrainz recordings have no comparable popularity score"
+            className="ml-2 text-accent"
+          >
+            · unranked
+          </span>
+        )}
+      </SectionHeading>
 
       <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-[22px] pt-[18px] pb-1 max-[900px]:grid-cols-[repeat(auto-fill,minmax(118px,1fr))] max-[900px]:gap-[14px]">
         {others.map((r) => (
@@ -305,13 +322,9 @@ function MoreByComposer({
 
   return (
     <section className="pt-9">
-      <div className="mb-6 flex items-center gap-[14px]">
-        <span className="font-display text-2xl font-medium italic">More by {composer}</span>
-        <span className="h-px flex-1 bg-rule" />
-        <span className="font-meta text-[11px] tracking-[0.12em] text-muted uppercase">
-          {works.length} work{works.length !== 1 ? 's' : ''}
-        </span>
-      </div>
+      <SectionHeading title={`More by ${composer}`}>
+        {works.length} work{works.length !== 1 ? 's' : ''}
+      </SectionHeading>
 
       {shown.map((w, i) => (
         <Link
