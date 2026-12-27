@@ -41,7 +41,7 @@ test('readouts change only at the precision shown', () => {
   assert.deepEqual(readout(65_000, 100_000), {
     pct: '65.0%',
     elapsed: '1:05',
-    remaining: '—0:35',
+    remaining: '−0:35',
   });
   assert.deepEqual(readout(65_020, 100_000), readout(65_000, 100_000));
 });

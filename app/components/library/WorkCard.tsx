@@ -35,8 +35,11 @@ export const WorkCard = memo(function WorkCard({
   onToggleLike,
 }: WorkCardProps) {
   const [expanded, setExpanded] = useState(false);
-  const shown = expanded ? work.movements : work.movements.slice(0, CAP);
-  const extra = work.movements.length - shown.length;
+  // What the recording lacks is counted in one line under the list; the work page lists it.
+  const here = work.movements.filter((m) => !m.missing);
+  const absent = work.movements.length - here.length;
+  const shown = expanded ? here : here.slice(0, CAP);
+  const extra = here.length - shown.length;
   // An album card has no MusicBrainz work, so no page to open.
   const href = work.unmatched ? null : workHref(work);
   const linked = (className: string, children: ReactNode, label?: string) =>
@@ -54,16 +57,9 @@ export const WorkCard = memo(function WorkCard({
 
   return (
     // content-visibility skips layout and paint off screen across 1000+ cards; the negative margin
-    // keeps the colour bleed unclipped.
+    // keeps the cover's shadow unclipped.
     <div className="-mx-6 px-6 [contain-intrinsic-size:auto_220px] [content-visibility:auto] max-[900px]:-mx-4 max-[900px]:px-4">
-      <div className="group relative grid grid-cols-[132px_minmax(0,1fr)_380px] gap-[26px] border-b border-rule py-5 max-[900px]:grid-cols-[76px_minmax(0,1fr)] max-[900px]:gap-[14px] max-[900px]:pt-4 max-[900px]:pb-[14px]">
-        <div
-          className="pointer-events-none absolute -bottom-px top-0 -left-6 w-[300px] opacity-[0.07] transition-opacity group-hover:opacity-[0.13] max-[900px]:-left-4 max-[900px]:w-[180px]"
-          style={{
-            background: `linear-gradient(90deg, transparent, ${work.tint} 24px, transparent)`,
-          }}
-        />
-
+      <div className="group relative grid grid-cols-[148px_minmax(0,1fr)_minmax(380px,44%)] gap-[26px] border-b border-rule py-5 max-[900px]:grid-cols-[76px_minmax(0,1fr)] max-[900px]:gap-[14px] max-[900px]:pt-4 max-[900px]:pb-[14px]">
         {linked(
           'relative block self-start no-underline',
           <span className="relative block aspect-square overflow-hidden shadow-soft">
@@ -81,6 +77,11 @@ export const WorkCard = memo(function WorkCard({
 
         <div className="flex min-w-0 flex-col pt-[2px]">
           <div className="flex items-baseline gap-[9px] text-ink-2 max-[900px]:flex-wrap max-[900px]:gap-x-2 max-[900px]:gap-y-[3px]">
+            {work.unmatched && (
+              <span className="font-meta text-[9px] tracking-[0.2em] text-muted uppercase">
+                Album
+              </span>
+            )}
             {work.era && (
               <span className="font-meta text-[9px] tracking-[0.2em] text-muted uppercase">
                 {work.era}
@@ -115,26 +116,7 @@ export const WorkCard = memo(function WorkCard({
             )}
           </h2>
 
-          <div className="mt-[6px] flex flex-wrap items-baseline gap-x-[9px] gap-y-1 font-display text-[13px] text-muted italic max-[900px]:text-[12px]">
-            {work.catalog && (
-              <Link
-                prefetch={false}
-                href="/catalog"
-                className="border-b border-transparent font-meta text-[10px] tracking-[0.14em] text-ink-2 uppercase not-italic no-underline transition-colors duration-150 hover:border-muted"
-              >
-                {work.catalog}
-              </Link>
-            )}
-            {work.year && <span>{work.year}</span>}
-            <AddToQueueButton
-              work={work}
-              className="-my-2 py-2 text-muted not-italic hover:text-ink max-[900px]:text-[9.5px]"
-            />
-          </div>
-
-          <GapNotes work={work} />
-
-          <div className="mt-2 text-[12.5px] text-ink-2 max-[900px]:mt-[6px] max-[900px]:text-[12px]">
+          <div className="mt-[7px] text-[12.5px] text-ink-2 max-[900px]:mt-[6px] max-[900px]:text-[12px]">
             <Link
               prefetch={false}
               href="/catalog"
@@ -155,6 +137,23 @@ export const WorkCard = memo(function WorkCard({
               </>
             )}
           </div>
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-display text-[13px] text-muted italic max-[900px]:text-[12px]">
+            <AddToQueueButton
+              work={work}
+              className="-my-2 py-2 text-muted not-italic hover:text-ink max-[900px]:text-[9.5px]"
+            />
+            {work.catalog && !work.title?.includes(work.catalog) && (
+              <Link
+                prefetch={false}
+                href="/catalog"
+                className="border-b border-transparent font-meta text-[10px] tracking-[0.14em] text-ink-2 uppercase not-italic no-underline transition-colors duration-150 hover:border-muted"
+              >
+                {work.catalog}
+              </Link>
+            )}
+            {work.year && <span>{work.year}</span>}
+            <GapNotes work={work} />
+          </div>
         </div>
 
         <div className="flex min-w-0 flex-col border-l border-rule pl-[18px] max-[900px]:col-span-full max-[900px]:mt-1 max-[900px]:border-t max-[900px]:border-l-0 max-[900px]:pt-1 max-[900px]:pl-0">
@@ -169,6 +168,11 @@ export const WorkCard = memo(function WorkCard({
             onPlay={(m) => onPlayMovement(work, m)}
             onToggleLike={onToggleLike}
           />
+          {absent > 0 && (
+            <div className="mt-[6px] font-display text-[12.5px] text-muted italic">
+              {absent} more movement{absent !== 1 ? 's' : ''} of the work, not on this recording
+            </div>
+          )}
           {extra > 0 &&
             (href ? (
               <Link prefetch={false} href={href} className={MORE}>

@@ -45,7 +45,7 @@ export function RecordingTile({
             {r.ensemble}
           </div>
         )}
-        <div className="mt-1 font-meta text-[9.5px] tracking-[0.12em] text-muted uppercase">
+        <div className="mt-1 truncate font-meta text-[9.5px] tracking-[0.12em] text-muted uppercase">
           {[r.year, r.album].filter(Boolean).join(' · ')}
         </div>
         <div className="mt-px font-meta text-[10.5px] text-muted tabular-nums">{duration}</div>
@@ -56,12 +56,8 @@ export function RecordingTile({
   return (
     <Link
       href={href}
-      className="group relative grid cursor-pointer grid-cols-[64px_1fr_auto] items-center gap-[18px] border-b border-rule px-[26px] py-[14px] no-underline hover:bg-paper-2 max-[900px]:grid-cols-[56px_1fr] max-[900px]:gap-x-[14px] max-[900px]:gap-y-2 max-[900px]:px-4 max-[900px]:py-3"
+      className="group relative grid cursor-pointer grid-cols-[64px_1fr_auto_auto] items-center gap-[18px] border-b border-rule px-[26px] py-[14px] no-underline hover:bg-paper-2 max-[900px]:grid-cols-[56px_1fr_auto] max-[900px]:gap-x-[14px] max-[900px]:gap-y-2 max-[900px]:px-4 max-[900px]:py-3"
     >
-      <span
-        className="pointer-events-none absolute inset-y-0 left-0 w-[180px] opacity-[0.08] transition-opacity group-hover:opacity-[0.15] max-[900px]:w-[120px]"
-        style={{ background: `linear-gradient(90deg, ${r.tint}, transparent)` }}
-      />
       <span className="relative h-16 w-16 shrink-0 overflow-hidden shadow-soft max-[900px]:h-14 max-[900px]:w-14">
         <Cover
           recording={r}
@@ -100,13 +96,19 @@ export function RecordingTile({
           </span>
         )}
       </span>
+      <span
+        aria-hidden
+        className="font-meta text-[14px] text-muted group-hover:text-ink max-[900px]:col-start-3 max-[900px]:row-start-1"
+      >
+        ›
+      </span>
     </Link>
   );
 }
 
 export function Badge({ children }: { children: ReactNode }) {
   return (
-    <span className="mb-[3px] block font-meta text-[8px] tracking-[0.2em] text-accent uppercase">
+    <span className="mb-[3px] block font-meta text-[8px] tracking-[0.2em] text-muted uppercase">
       {children}
     </span>
   );

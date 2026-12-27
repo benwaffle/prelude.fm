@@ -17,10 +17,9 @@
   --muted: #7a6f58;
   --rule: #c9bea4;
   --accent: #6b2418; /* oxblood */
-  --room: transparent; /* tinted wash from the current album */
 
-  --elevation-soft: 0 30px 60px -30px rgba(40, 30, 10, 0.35);
-  --elevation-deep: 0 40px 80px -20px rgba(40, 30, 10, 0.55);
+  --elevation-soft: 0 6px 14px -8px rgba(40, 30, 10, 0.4);
+  --elevation-deep: 0 14px 28px -14px rgba(40, 30, 10, 0.55);
 
   --nav-h: 57px;
   --player-h: 120px;
@@ -37,8 +36,8 @@
     --muted: #8a7f68;
     --rule: #2e2a24;
     --accent: #c9a06a; /* aged brass */
-    --elevation-soft: 0 30px 60px -30px rgba(0, 0, 0, 0.8);
-    --elevation-deep: 0 40px 80px -20px rgba(0, 0, 0, 0.9);
+    --elevation-soft: 0 6px 14px -8px rgba(0, 0, 0, 0.8);
+    --elevation-deep: 0 14px 28px -14px rgba(0, 0, 0, 0.9);
   }
 }
 

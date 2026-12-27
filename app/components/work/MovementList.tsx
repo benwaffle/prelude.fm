@@ -58,17 +58,22 @@ export function MovementList(props: MovementListProps) {
   switch (props.variant) {
     case 'card':
       return (
-        <div className="contents" style={numeralColumn(props.movements, 22, 13)}>
+        <div className="contents" style={numeralColumn(props.movements, 32, 13)}>
           {props.movements.map((m, i) => (
             <Fragment key={m.n}>
               {props.sectionHeadings &&
                 m.section &&
                 m.section !== props.movements[i - 1]?.section && (
-                  <div className="truncate pt-[6px] pb-[1px] pl-[calc(39px+var(--numeral))] hover:whitespace-normal font-display text-[13px] text-muted italic">
+                  <div className="truncate pt-[6px] pb-[1px] pl-[calc(12px+var(--numeral))] hover:whitespace-normal font-display text-[13px] text-muted italic">
                     {m.section}
                   </div>
                 )}
-              <CardRow movement={m} list={props} />
+              <CardRow
+                movement={m}
+                // A scene under an act carries the act's numeral: once is enough.
+                repeated={m.roman !== '' && m.roman === props.movements[i - 1]?.roman}
+                list={props}
+              />
             </Fragment>
           ))}
         </div>
@@ -107,7 +112,9 @@ export function MovementList(props: MovementListProps) {
               }`}
             >
               <span className="whitespace-nowrap text-right font-display text-[12px] text-muted italic">
-                {numeralPrefix(m.roman)}
+                {m.roman !== '' && m.roman === props.movements[i - 1]?.roman
+                  ? ''
+                  : numeralPrefix(m.roman)}
               </span>
               <span
                 className={`flex min-w-0 items-baseline font-display text-[13px] leading-[1.25] ${
@@ -188,33 +195,15 @@ function LikeButton({
 
 function CardRow({
   movement,
+  repeated,
   list,
 }: {
   movement: Movement;
+  repeated: boolean;
   list: Extract<MovementListProps, { variant: 'card' }>;
 }) {
   const liked = movement.liked;
   const tappedRef = useRef(false);
-
-  // A part of the work this recording lacks: shown so the programme reads whole, but inert.
-  if (movement.missing) {
-    return (
-      <div
-        title={NOT_ON_RECORDING}
-        className="grid grid-cols-[15px_var(--numeral)_minmax(0,1fr)_auto] items-baseline gap-3 py-[3px] pr-[2px] opacity-40 select-none"
-      >
-        <span aria-hidden />
-        <span className="whitespace-nowrap text-right font-display text-[13px] text-muted italic">
-          {numeralPrefix(movement.roman)}
-        </span>
-        <div className="flex min-w-0 items-baseline font-display text-[14px] leading-[1.3] text-muted">
-          <MovementName movement={movement} className="truncate line-through decoration-rule" />
-        </div>
-        <span className="font-meta text-[10.5px] text-muted tabular-nums">—</span>
-        <span className="sr-only">{list.workTitle ?? 'This work'} — not on this recording</span>
-      </div>
-    );
-  }
 
   const isPlaying = movement.trackId !== null && list.playingTrackId === movement.trackId;
   const play = () => list.onPlay(movement);
@@ -232,38 +221,28 @@ function CardRow({
       onKeyDown={(e) => {
         if (e.key === 'Enter') play();
       }}
-      className={`group/row relative grid cursor-pointer grid-cols-[15px_var(--numeral)_minmax(0,1fr)_auto] items-baseline gap-3 rounded-[2px] py-[3px] pr-[2px] select-none hover:bg-paper-2 max-[900px]:py-[9px] focus-visible:outline focus-visible:-outline-offset-1 focus-visible:outline-ink-2 ${
+      className={`group/row relative grid cursor-pointer grid-cols-[var(--numeral)_minmax(0,1fr)_auto_15px] items-baseline gap-3 rounded-[2px] py-[3px] pr-[2px] select-none hover:bg-paper-2 max-[900px]:py-[9px] focus-visible:outline focus-visible:-outline-offset-1 focus-visible:outline-ink-2 ${
         list.selectedN === movement.n ? 'bg-paper-3 shadow-[inset_0_0_0_1px_var(--rule)]' : ''
       }`}
     >
       {isPlaying && (
         <span className="absolute -left-[14px] top-1/2 h-[calc(100%-10px)] w-[2px] -translate-y-1/2 bg-accent" />
       )}
-      <LikeButton
-        movement={movement}
-        onToggleLike={list.onToggleLike}
-        size={11}
-        className={`flex w-4 translate-y-px cursor-pointer items-center justify-start transition-all duration-150 before:absolute before:-inset-3 before:content-[''] relative ${
-          liked
-            ? 'text-accent hover:scale-110 active:scale-95'
-            : 'text-muted/50 group-hover:text-muted hover:text-muted active:scale-95'
-        }`}
-      />
 
       <span
         className={`whitespace-nowrap text-right font-display text-[13px] ${
-          liked ? 'font-bold text-accent not-italic' : 'text-muted italic opacity-70'
+          liked ? 'font-bold text-accent not-italic' : 'text-muted italic'
         }`}
       >
-        {numeralPrefix(movement.roman)}
+        {repeated ? '' : numeralPrefix(movement.roman)}
       </span>
 
       <div
         className={`flex min-w-0 items-baseline font-display text-[14px] leading-[1.3] ${
-          isPlaying ? 'text-accent' : liked ? 'font-medium text-ink' : 'text-muted'
+          isPlaying ? 'text-accent' : liked ? 'font-medium text-ink' : 'text-ink-2'
         }`}
       >
-        <MovementName movement={movement} className="truncate group-hover/row:whitespace-normal" />
+        <MovementName movement={movement} className="line-clamp-2" />
         {isPlaying && (
           <span className="ml-[9px]">
             <Waveform />
@@ -272,12 +251,20 @@ function CardRow({
       </div>
 
       <span
-        className={`font-meta text-[10.5px] tabular-nums ${
-          liked ? 'text-ink-2' : 'text-muted opacity-75'
-        }`}
+        className={`font-meta text-[10.5px] tabular-nums ${liked ? 'text-ink-2' : 'text-muted'}`}
       >
         {movement.duration}
       </span>
+      <LikeButton
+        movement={movement}
+        onToggleLike={list.onToggleLike}
+        size={11}
+        className={`flex w-4 translate-y-px cursor-pointer items-center justify-end transition-all duration-150 before:absolute before:-inset-3 before:content-[''] relative ${
+          liked
+            ? 'text-accent hover:scale-110 active:scale-95'
+            : 'text-muted/50 group-hover:text-muted hover:text-muted active:scale-95'
+        }`}
+      />
       <span className="sr-only">{list.workTitle ?? 'Untitled in MusicBrainz'}</span>
     </div>
   );

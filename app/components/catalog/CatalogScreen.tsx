@@ -36,6 +36,19 @@ const SEARCH_DELAY_MS = 180;
 
 const NO_LINES: CatalogLine[] = [];
 
+// The composers pane opens on the chosen composer, not on A. A phone's page is left alone. One
+// function, so React calls it when the row is chosen, not on every render.
+const intoPane = (el: HTMLElement | null) => {
+  const pane = el?.closest<HTMLElement>('.thin-bar');
+  if (!el || !pane || !matchMedia('(min-width: 901px)').matches) return;
+  // The pane alone: scrollIntoView would move the page too.
+  const offset = el.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+  pane.scrollTop += offset - pane.clientHeight / 2;
+};
+
+// "[anonymous]" and its kind go after the names, not before A.
+const unnamed = (c: CatalogComposer) => Number(c.sort.startsWith('['));
+
 export function CatalogScreen() {
   const { likedTrackIds } = useLibrary();
   const { query, setQuery } = useNavSearch();
@@ -46,7 +59,16 @@ export function CatalogScreen() {
   const composers = useServerQuery(readComposers, []);
   const composerData = composers.status === 'ready' ? composers.data : null;
   const composerList = useMemo(() => composerData?.composers ?? [], [composerData]);
-  const composerId = url.composerId ?? composerList[0]?.id ?? null;
+  // With no composer asked for, open on the one with the most to hear.
+  const fullest = useMemo(
+    () =>
+      composerList.reduce<CatalogComposer | null>(
+        (best, c) => ((c.recordingCount ?? 0) > (best?.recordingCount ?? -1) ? c : best),
+        null,
+      ),
+    [composerList],
+  );
+  const composerId = url.composerId ?? fullest?.id ?? null;
 
   const works = useServerQuery(composerId ? () => readComposerWorks(composerId) : null, [
     composerId,
@@ -117,20 +139,16 @@ export function CatalogScreen() {
   return (
     <div className="relative z-[1] flex min-h-screen flex-col pb-[var(--player-h)] max-[900px]:pb-[calc(var(--player-h)+24px)]">
       <div
-        className={`hidden items-center gap-2 border-b border-rule bg-paper-2 px-5 py-[10px] font-meta text-[10px] tracking-[0.14em] text-muted uppercase ${searching ? '' : 'max-[900px]:flex'}`}
+        className={`hidden items-center gap-2 border-b border-rule bg-paper-2 px-5 py-[10px] font-meta text-[10px] tracking-[0.14em] text-muted uppercase ${searching || level === 0 ? '' : 'max-[900px]:flex'}`}
       >
-        {level > 0 ? (
-          <Link
-            href={level === 1 ? catalogHref(null) : catalogHref(composerId)}
-            scroll={false}
-            className="inline-flex cursor-pointer items-center gap-[6px] text-ink-2 no-underline"
-          >
-            <Icon name="back" size={12} />
-            {level === 1 ? 'Composers' : (composer?.short ?? 'Works')}
-          </Link>
-        ) : (
-          <span className="text-ink">Composers</span>
-        )}
+        <Link
+          href={level === 1 ? catalogHref(null) : catalogHref(composerId)}
+          scroll={false}
+          className="inline-flex cursor-pointer items-center gap-[6px] text-ink-2 no-underline"
+        >
+          <Icon name="back" size={12} />
+          {level === 1 ? 'Composers' : (composer?.short ?? 'Works')}
+        </Link>
         {level === 2 && work && (
           <>
             <span className="text-rule">/</span>
@@ -151,7 +169,7 @@ export function CatalogScreen() {
         />
       )}
 
-      <div className="grid flex-1 grid-cols-[264px_340px_minmax(0,1fr)] max-[900px]:grid-cols-[minmax(0,1fr)]">
+      <div className="grid flex-1 grid-cols-[292px_340px_minmax(0,1fr)] max-[900px]:grid-cols-[minmax(0,1fr)]">
         <ComposerPane
           list={matching}
           searching={trimmed !== ''}
@@ -298,17 +316,22 @@ function PaneHead({
   title,
   count,
   children,
+  phone = true,
 }: {
   title: string;
   count?: string;
   children?: ReactNode;
+  /** A phone's breadcrumb already names the works and recordings pages. */
+  phone?: boolean;
 }) {
   return (
-    <div className="sticky top-0 z-[3] flex items-baseline gap-[10px] border-b border-rule bg-paper px-[18px] pt-[14px] pb-[10px] max-[900px]:relative">
+    <div
+      className={`sticky top-0 z-[3] flex items-baseline gap-[10px] border-b border-rule bg-paper px-[18px] pt-[14px] pb-[10px] ${phone ? 'max-[900px]:relative' : 'max-[900px]:hidden'}`}
+    >
       <span className="font-meta text-[9.5px] tracking-[0.2em] text-muted uppercase">{title}</span>
       {children}
       {count && (
-        <span className="ml-auto text-right font-meta text-[9.5px] text-muted tabular-nums">
+        <span className="ml-auto font-meta text-[9.5px] tracking-[0.14em] text-muted uppercase tabular-nums">
           {count}
         </span>
       )}
@@ -347,10 +370,12 @@ function ComposerPane({
   // Locale-aware so Pärt files under P.
   const groups = useMemo(() => {
     if (searching) return list.length > 0 ? [{ letter: null, items: list }] : [];
-    const sorted = [...list].sort((a, b) => a.sort.localeCompare(b.sort, 'en'));
+    const sorted = [...list].sort(
+      (a, b) => unnamed(a) - unnamed(b) || a.sort.localeCompare(b.sort, 'en'),
+    );
     const out: { letter: string | null; items: CatalogComposer[] }[] = [];
     for (const c of sorted) {
-      const letter = (c.sort[0] ?? '?').toUpperCase();
+      const letter = unnamed(c) ? 'No named composer' : (c.sort[0] ?? '?').toUpperCase();
       if (out.length === 0 || out[out.length - 1].letter !== letter) {
         out.push({ letter, items: [] });
       }
@@ -359,20 +384,14 @@ function ComposerPane({
     return out;
   }, [list, searching]);
 
-  // Every listed composer has been counted.
-  const totalWorks = list.reduce((a, c) => a + (c.workCount ?? 0), 0);
-
   return (
     <div className={`${PANE} ${hidden ? 'max-[900px]:hidden' : ''}`}>
-      <PaneHead
-        title="Composers"
-        count={`${list.length.toLocaleString('en')} · ${totalWorks.toLocaleString('en')} playable works`}
-      >
+      <PaneHead title="Composers" count={list.length.toLocaleString('en')}>
         <Link
           href="/catalog/timeline"
-          className="font-meta text-[9.5px] tracking-[0.2em] text-ink-2 uppercase"
+          className="font-meta text-[9.5px] tracking-[0.2em] text-muted uppercase no-underline hover:text-ink"
         >
-          Timeline
+          Timeline →
         </Link>
       </PaneHead>
       {failure}
@@ -381,7 +400,7 @@ function ComposerPane({
         // two.
         <Fragment key={g.items[0].id}>
           {g.letter && (
-            <div className="sticky top-[35px] bg-paper px-[18px] pt-3 pb-1 font-display text-[15px] text-accent italic max-[900px]:top-0 max-[900px]:px-4">
+            <div className="sticky top-[38px] z-[1] bg-paper px-[18px] pt-3 pb-1 font-display text-[15px] text-accent italic max-[900px]:top-0 max-[900px]:px-4">
               {g.letter}
             </div>
           )}
@@ -389,8 +408,9 @@ function ComposerPane({
             <button
               key={c.id}
               type="button"
+              ref={selectedId === c.id ? intoPane : undefined}
               onClick={() => onSelect(c)}
-              className={`grid w-full cursor-pointer grid-cols-[30px_1fr_auto] items-center gap-[11px] px-[18px] py-[7px] text-left hover:bg-paper-2 max-[900px]:px-4 ${
+              className={`grid w-full cursor-pointer grid-cols-[30px_minmax(0,1fr)] items-center gap-[11px] px-[18px] py-[7px] text-left hover:bg-paper-2 max-[900px]:px-4 ${
                 selectedId === c.id ? 'bg-paper-3' : ''
               }`}
             >
@@ -407,22 +427,18 @@ function ComposerPane({
                     selectedId === c.id ? 'font-semibold' : ''
                   }`}
                 >
-                  {c.short}
+                  {searching || unnamed(c) ? c.name : c.sort}
                 </span>
-                <span className="block truncate font-meta text-[9.5px] tracking-[0.04em] text-muted">
-                  {c.years || '—'}
-                  {c.era ? ` · ${c.era}` : ''}
+                <span className="flex items-baseline gap-2 font-meta text-[9.5px] tracking-[0.04em] text-muted">
+                  <span className="min-w-0 truncate">{c.years || '—'}</span>
+                  <span className="ml-auto shrink-0 tabular-nums">
+                    {c.workCount === null
+                      ? 'not counted'
+                      : c.workCount === 0
+                        ? 'nothing playable'
+                        : `${c.workCount.toLocaleString('en')} playable · ${(c.recordingCount ?? 0).toLocaleString('en')} rec.`}
+                  </span>
                 </span>
-              </span>
-              <span
-                className="font-meta text-[10px] text-muted tabular-nums"
-                title="Playable works · recordings"
-              >
-                {c.workCount === null
-                  ? 'not counted'
-                  : c.workCount === 0
-                    ? 'nothing playable'
-                    : `${c.workCount}w · ${c.recordingCount}r`}
               </span>
             </button>
           ))}
@@ -537,7 +553,7 @@ function WorkPane({
   if (!composer) {
     return (
       <div className={`${PANE} ${hidden ? 'max-[900px]:hidden' : ''}`}>
-        <PaneHead title="Works" />
+        <PaneHead phone={false} title="Works" />
         <PaneEmpty>Choose a composer to see their catalogue.</PaneEmpty>
       </div>
     );
@@ -548,7 +564,11 @@ function WorkPane({
 
   return (
     <div className={`${PANE} ${hidden ? 'max-[900px]:hidden' : ''}`}>
-      <PaneHead title="Works" count={loading ? undefined : workCount.toLocaleString()} />
+      <PaneHead
+        phone={false}
+        title="Works"
+        count={loading ? undefined : workCount.toLocaleString()}
+      />
 
       <div className="relative border-b border-rule px-[18px] pt-4 pb-[14px] max-[900px]:px-4 max-[900px]:pt-[14px] max-[900px]:pb-3">
         <div className="flex items-start gap-[14px]">
@@ -568,7 +588,7 @@ function WorkPane({
           <Fact k="Era" v={composer.era ?? '—'} />
           <Fact k="Works" v={loading ? '…' : workCount.toLocaleString()} />
           <Fact k="Playable" v={String(composer.workCount ?? 'not counted')} />
-          <Fact k="Recordings" v={String(composer.recordingCount ?? 'not counted')} />
+          <Fact k="Recordings" v={composer.recordingCount?.toLocaleString() ?? 'not counted'} />
         </div>
       </div>
 
@@ -627,7 +647,7 @@ function WorkPane({
               type="button"
               aria-expanded={open}
               onClick={() => setToggled({ ...toggled, [section.key]: !open })}
-              className="sticky top-[35px] z-[2] grid w-full cursor-pointer grid-cols-[12px_1fr_auto] items-baseline gap-2 border-b border-rule bg-paper px-[18px] py-[10px] text-left hover:bg-paper-2 max-[900px]:top-0 max-[900px]:px-4"
+              className="sticky top-[38px] z-[2] grid w-full cursor-pointer grid-cols-[12px_1fr_auto] items-baseline gap-2 border-b border-rule bg-paper px-[18px] py-[10px] text-left hover:bg-paper-2 max-[900px]:top-0 max-[900px]:px-4"
             >
               <span
                 aria-hidden
@@ -635,7 +655,7 @@ function WorkPane({
               >
                 ›
               </span>
-              <span className="min-w-0 font-display text-[16px] leading-[1.2]">
+              <span className="min-w-0 truncate font-display text-[16px] leading-[1.2]">
                 {section.name ?? section.range}
                 {section.name && section.range && (
                   <span className="ml-2 font-meta text-[9.5px] tracking-[0.06em] whitespace-nowrap text-muted">
@@ -841,7 +861,7 @@ function RecordingPane({
   if (query.status === 'error') {
     return (
       <div className={`${PANE} ${hidden ? 'max-[900px]:hidden' : ''}`}>
-        <PaneHead title="Recordings" />
+        <PaneHead phone={false} title="Recordings" />
         <LoadFailure
           className={PANE_FAILURE}
           what="this work’s recordings"
@@ -860,7 +880,7 @@ function RecordingPane({
   if (!header) {
     return (
       <div className={`${PANE} ${hidden ? 'max-[900px]:hidden' : ''}`}>
-        <PaneHead title="Recordings" />
+        <PaneHead phone={false} title="Recordings" />
         <PaneEmpty>
           Pick a work and every recording of it in the catalogue appears here — the same music,
           differently argued.
@@ -879,6 +899,7 @@ function RecordingPane({
   return (
     <div className={`${PANE} ${hidden ? 'max-[900px]:hidden' : ''}`}>
       <PaneHead
+        phone={false}
         title="Recordings"
         count={
           loading

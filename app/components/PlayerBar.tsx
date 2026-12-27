@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useState } from 'react';
 import { usePlayer, usePlayerActions } from '@/lib/spotify-player-context';
 import { useLibrary } from '@/lib/library-context';
-import { hexToRgba, numeralPrefix, workByline } from '@/lib/prelude';
+import { numeralPrefix, workByline } from '@/lib/prelude';
 import { useMediaSession } from '@/lib/use-media-session';
 import { Icon } from './Icon';
 import { DevicePicker } from './DevicePicker';
@@ -17,7 +17,6 @@ import { ProgressLine, WorkProgress } from './player/WorkProgress';
 import { PlayButton, PlayerCover, TransportButtons } from './player/TransportButtons';
 
 const IDLE_TINT = '#2a1f2e';
-const IDLE_INK = '#f4ecd8';
 
 export function PlayerBar() {
   const { isReady, isPaused, volume, outputDevice, local, playbackError, needsDevice, queue } =
@@ -83,17 +82,28 @@ export function PlayerBar() {
   );
 
   const tint = programme?.tint ?? IDLE_TINT;
+  // With nothing playing the bar is a quiet strip of the page, not a slab across it.
+  const idle = !programme || !movement;
   const toggleDevicePicker = () => (showPicker ? closePicker() : setPickerOpen(true));
 
   return (
     <div
-      className="relative grid grid-cols-[360px_minmax(0,1fr)_320px] items-center border-t border-black/20 px-7 py-[14px] backdrop-blur-[14px] max-[900px]:block max-[900px]:px-3 max-[900px]:py-2"
-      style={{
-        background: `linear-gradient(180deg, ${hexToRgba(tint, 0.82)}, ${hexToRgba(tint, 0.98)})`,
-        color: programme?.ink ?? IDLE_INK,
-      }}
+      className={`relative grid grid-cols-[360px_minmax(0,1fr)_320px] items-center border-t px-7 max-[900px]:block max-[900px]:px-3 max-[900px]:py-2 ${
+        // A phone has no room for a strip that only says nothing is playing.
+        idle && isReady && !remote && queue.length === 0 && !showPicker ? 'max-[900px]:hidden' : ''
+      } ${idle ? 'border-rule bg-paper-2 py-[9px] text-ink-2' : 'border-black/20 py-[12px]'}`}
+      style={
+        idle
+          ? undefined
+          : {
+              background: tint,
+              color: programme.ink,
+            }
+      }
     >
-      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/5 to-black/[0.12]" />
+      {!idle && (
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/5 to-black/[0.12]" />
+      )}
 
       {showPicker && <DevicePicker onClose={closePicker} />}
       {queueOpen && programme && <QueuePanel onClose={closeQueue} />}
@@ -104,7 +114,7 @@ export function PlayerBar() {
         </div>
       )}
 
-      {!programme || !movement ? (
+      {idle ? (
         <div className="relative z-[1] col-span-full flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-center font-display text-[13px] italic">
           <span className="opacity-75">
             {isReady
@@ -295,7 +305,7 @@ function BarCover({ programme }: { programme: Programme }) {
   return (
     <PlayerCover
       programme={programme}
-      className="h-14 w-14 animate-rise rounded-[2px] object-cover shadow-[0_10px_30px_-10px_rgba(0,0,0,0.8)] max-[900px]:h-11 max-[900px]:w-11"
+      className="h-14 w-14 animate-rise rounded-[2px] object-cover shadow-[0_3px_8px_-3px_rgba(0,0,0,0.6)] max-[900px]:h-11 max-[900px]:w-11"
       fallbackClassName="h-14 w-14 animate-rise rounded-[2px] text-lg max-[900px]:h-11 max-[900px]:w-11"
     />
   );
@@ -304,9 +314,9 @@ function BarCover({ programme }: { programme: Programme }) {
 function SeamLabels({ programme }: { programme: Programme }) {
   const { heard, movement, timeline } = programme;
   return (
-    <div className="relative flex font-meta text-[9px] tracking-[0.14em] uppercase opacity-65 max-[900px]:hidden">
+    <div className="relative flex font-meta text-[10px] tracking-[0.1em] uppercase opacity-80 max-[900px]:hidden">
       {heard.map((m, i) => {
-        // A long programme leaves each movement a sliver: name only what fits, down to nothing.
+        // Numerals only, and only where one fits: the name is in the tooltip and beside the cover.
         const share = timeline.durations[i] / timeline.totalMs;
         return (
           <span
@@ -314,14 +324,14 @@ function SeamLabels({ programme }: { programme: Programme }) {
             className={`truncate border-l border-current pr-[6px] pl-[5px] first:border-l-0 first:pl-0 ${
               m.n === movement.n ? 'font-semibold opacity-100' : ''
             }`}
-            title={m.name}
+            title={[numeralPrefix(m.roman), m.name].filter(Boolean).join(' ')}
             style={{
               width: `${share * 100}%`,
               opacity: m.liked ? 1 : 0.45,
             }}
           >
-            {share >= 0.04 && m.liked && <span className="mr-1">♥</span>}
-            {share >= 0.06 && numeralPrefix(m.roman)} {share >= 0.12 && m.name}
+            {share >= 0.09 && m.liked && <span className="mr-1">♥</span>}
+            {share >= 0.05 && numeralPrefix(m.roman)}
           </span>
         );
       })}

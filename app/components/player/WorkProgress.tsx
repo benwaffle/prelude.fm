@@ -142,7 +142,7 @@ export function WorkProgress({ programme, size }: { programme: Programme; size: 
         className={`flex justify-between font-meta tabular-nums opacity-70 ${sheet ? 'mt-2 text-[11px]' : 'text-[10.5px]'}`}
       >
         <span ref={elapsed}>0:00</span>
-        <span ref={remaining}>—{formatDuration(timeline.totalMs)}</span>
+        <span ref={remaining}>−{formatDuration(timeline.totalMs)}</span>
       </div>
     </>
   );

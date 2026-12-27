@@ -66,7 +66,7 @@ export function readout(
   return {
     pct: `${((ms / totalMs) * 100).toFixed(1)}%`,
     elapsed: formatDuration(ms),
-    remaining: `—${formatDuration(totalMs - ms)}`,
+    remaining: `−${formatDuration(totalMs - ms)}`,
   };
 }
 

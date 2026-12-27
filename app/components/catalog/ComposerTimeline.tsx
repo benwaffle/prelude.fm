@@ -14,7 +14,26 @@ const THIS_YEAR = new Date().getFullYear();
 // to today, open-ended. Anyone older gets a birth mark only: we don't know when they died.
 const MAY_BE_LIVING_YEARS = 105;
 
-/** Every listed composer's life on one axis, oldest first. */
+type Dated = CatalogComposer & { born: number };
+
+// A single axis from Hildegard to today leaves each screen mostly empty, so each stretch of births
+// gets its own, fitted to the lives in it.
+const STRETCHES: [from: number, to: number, title: string, short: string][] = [
+  [-Infinity, 1500, 'Born before 1500', 'Before 1500'],
+  [1500, 1600, 'Born 1500–1599', '1500s'],
+  [1600, 1700, 'Born 1600–1699', '1600s'],
+  [1700, 1800, 'Born 1700–1799', '1700s'],
+  [1800, 1900, 'Born 1800–1899', '1800s'],
+  [1900, Infinity, 'Born 1900 or later', '1900s on'],
+];
+
+const COLUMNS =
+  'grid grid-cols-[290px_minmax(0,1fr)] gap-4 max-[900px]:grid-cols-[44%_minmax(0,1fr)] max-[900px]:gap-3';
+
+const openEnded = (c: Dated) => c.died === null && THIS_YEAR - c.born <= MAY_BE_LIVING_YEARS;
+const endOf = (c: Dated) => c.died ?? (openEnded(c) ? THIS_YEAR : c.born);
+
+/** Every listed composer's life, oldest first. */
 export function ComposerTimeline() {
   const { query } = useNavSearch();
   const composers = useServerQuery(readComposers, []);
@@ -24,34 +43,31 @@ export function ComposerTimeline() {
   );
 
   const q = query.trim().toLowerCase();
-  const shown = q ? all.filter((c) => c.name.toLowerCase().includes(q)) : all;
-  const dated = shown
-    .filter((c): c is CatalogComposer & { born: number } => c.born !== null)
-    .sort((a, b) => a.born - b.born || (a.died ?? THIS_YEAR) - (b.died ?? THIS_YEAR));
-  const undated = shown.filter((c) => c.born === null);
-
-  // The axis spans everyone listed, not just the search, so bars don't jump while typing.
-  const births = all.flatMap((c) => (c.born === null ? [] : [c.born]));
-  const start = births.length ? Math.floor(Math.min(...births) / 50) * 50 : 1600;
-  const span = THIS_YEAR - start;
-  const at = (year: number) => ((year - start) / span) * 100;
-  const ticks: number[] = [];
-  for (let year = start; year <= THIS_YEAR; year += 50) ticks.push(year);
+  const matches = (c: CatalogComposer) => !q || c.name.toLowerCase().includes(q);
+  const dated = all
+    .filter((c): c is Dated => c.born !== null)
+    .sort((a, b) => a.born - b.born || endOf(a) - endOf(b));
+  const undated = all.filter((c) => c.born === null && matches(c));
+  const shown = dated.filter(matches);
 
   return (
-    <div className="relative z-[1] min-h-screen px-7 pt-5 pb-[calc(var(--player-h)+24px)] max-[900px]:px-4">
-      <div className="mb-3 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <h1 className="m-0 font-display text-[22px] font-medium italic">Composers through time</h1>
+    <div className="relative z-[1] min-h-screen px-7 pb-[calc(var(--player-h)+24px)] max-[900px]:px-4">
+      <div className="z-[3] flex flex-wrap items-baseline gap-x-4 gap-y-2 bg-paper pt-4 pb-2 min-[901px]:sticky min-[901px]:top-[66px]">
         <Link
           href={catalogHref(null)}
-          className="font-meta text-[10px] tracking-[0.14em] text-muted uppercase"
+          className="inline-flex items-center gap-[6px] font-meta text-[10px] tracking-[0.14em] text-muted uppercase no-underline hover:text-ink"
         >
-          Back to the list
+          <span className="text-[13px] tracking-normal">←</span> Composers
         </Link>
+        <h1 className="m-0 font-display text-[22px] font-medium italic">Composers through time</h1>
         {composers.status === 'ready' && (
-          <span className="ml-auto font-meta text-[10px] text-muted tabular-nums">
-            {dated.length} with a birth year · {undated.length} without
-          </span>
+          <nav className="no-bar ml-auto flex gap-3 overflow-x-auto font-meta text-[10px] tracking-[0.08em] whitespace-nowrap text-muted max-[900px]:ml-0 max-[900px]:w-full">
+            {STRETCHES.map(([, , title, short]) => (
+              <a key={title} href={`#${short}`} className="no-underline hover:text-ink">
+                {short}
+              </a>
+            ))}
+          </nav>
         )}
       </div>
 
@@ -63,47 +79,34 @@ export function ComposerTimeline() {
       )}
 
       {composers.status === 'ready' && (
-        <div className="relative">
-          <div className="sticky top-[66px] z-[2] h-6 border-b border-rule bg-paper max-[900px]:top-[58px]">
-            {ticks.map((year) => (
-              <span
-                key={year}
-                className="absolute bottom-1 -translate-x-1/2 font-meta text-[9.5px] text-muted tabular-nums first:translate-x-0"
-                style={{ left: `${at(year)}%` }}
-              >
-                {year % 100 === 0 || ticks.length < 10 ? year : ''}
-              </span>
-            ))}
-          </div>
-          <div className="relative">
-            {ticks.map((year) => (
-              <span
-                key={year}
-                aria-hidden
-                className={`absolute inset-y-0 w-px ${year % 100 === 0 ? 'bg-rule' : 'bg-rule/40'}`}
-                style={{ left: `${at(year)}%` }}
-              />
-            ))}
-            {dated.map((c) => (
-              <LifeRow key={c.id} composer={c} at={at} />
-            ))}
-            {dated.length === 0 && (
-              <p className="relative py-6 font-display text-[15px] text-muted italic">
-                No composer with a birth year matches that search.
-              </p>
-            )}
-          </div>
+        <>
+          {STRETCHES.map(([from, to, title, short]) => (
+            <Stretch
+              key={title}
+              id={short}
+              title={title}
+              // The axis spans everyone in the stretch, not just the search, so bars don't jump
+              // while typing.
+              everyone={dated.filter((c) => c.born >= from && c.born < to)}
+              shown={shown.filter((c) => c.born >= from && c.born < to)}
+            />
+          ))}
+          {shown.length === 0 && (
+            <p className="py-6 font-display text-[15px] text-muted italic">
+              No composer with a birth year matches that search.
+            </p>
+          )}
 
           {undated.length > 0 && (
-            <div className="mt-6 border-t border-rule pt-3">
+            <div className="mt-8 border-t border-rule pt-3">
               <p className="m-0 mb-2 font-meta text-[10px] tracking-[0.04em] text-muted">
-                No birth year on record, so not placed on the timeline:
+                {undated.length} with no birth year on record, so not placed on the timeline:
               </p>
               <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0">
                 {undated.map((c) => (
                   <li key={c.id} className="font-display text-[15px]">
                     <Link href={catalogHref(c.id)} className="text-ink">
-                      {c.short}
+                      {c.name}
                     </Link>
                     {c.died !== null && (
                       <span className="ml-1 font-meta text-[9.5px] text-muted">d. {c.died}</span>
@@ -113,56 +116,116 @@ export function ComposerTimeline() {
               </ul>
             </div>
           )}
-        </div>
+        </>
       )}
     </div>
+  );
+}
+
+function Stretch({
+  id,
+  title,
+  everyone,
+  shown,
+}: {
+  id: string;
+  title: string;
+  everyone: Dated[];
+  shown: Dated[];
+}) {
+  if (shown.length === 0) return null;
+  const start = Math.floor(Math.min(...everyone.map((c) => c.born)) / 25) * 25;
+  const end = Math.ceil(Math.max(...everyone.map(endOf)) / 25) * 25;
+  const at = (year: number) => ((year - start) / (end - start)) * 100;
+  const step = end - start > 250 ? 100 : 50;
+  const ticks: number[] = [];
+  for (let year = Math.ceil(start / step) * step; year <= end; year += step) ticks.push(year);
+
+  return (
+    <section
+      id={id}
+      className="mt-6 scroll-mt-[112px] max-[900px]:scroll-mt-[58px] first:mt-2 [&>a:first-of-type]:mt-[6px]"
+    >
+      <div
+        className={`${COLUMNS} sticky top-[114px] z-[2] items-end border-b border-rule bg-paper pt-2 pb-1 max-[900px]:top-[58px]`}
+      >
+        <h2 className="m-0 font-display text-[17px] font-medium">
+          {title}
+          <span className="ml-2 font-meta text-[9.5px] tracking-[0.12em] text-muted uppercase">
+            {shown.length}
+          </span>
+        </h2>
+        <div className="relative mr-5 h-4">
+          {ticks.map((year) => (
+            <span
+              key={year}
+              className="absolute bottom-0 -translate-x-1/2 font-meta text-[9.5px] text-muted tabular-nums"
+              style={{ left: `${at(year)}%` }}
+            >
+              {year}
+            </span>
+          ))}
+        </div>
+      </div>
+      {shown.map((c) => (
+        <LifeRow key={c.id} composer={c} at={at} ticks={ticks} />
+      ))}
+    </section>
   );
 }
 
 function LifeRow({
   composer: c,
   at,
+  ticks,
 }: {
-  composer: CatalogComposer & { born: number };
+  composer: Dated;
   at: (year: number) => number;
+  ticks: number[];
 }) {
-  const openEnded = c.died === null && THIS_YEAR - c.born <= MAY_BE_LIVING_YEARS;
-  const end = c.died ?? (openEnded ? THIS_YEAR : c.born);
+  const open = openEnded(c);
   const left = at(c.born);
-  const right = at(end);
-  // Names sit on whichever side of the bar has more room, so none runs off a narrow screen.
-  const labelBefore = left > 100 - right;
-  const years = c.died !== null ? `${c.born}–${c.died}` : `b. ${c.born}, no death year on record`;
+  const years = c.died !== null ? `${c.born}–${c.died}` : `b. ${c.born}`;
 
   return (
     <Link
       href={catalogHref(c.id)}
-      title={`${c.name} · ${years}`}
-      className="group relative block h-[19px] text-ink no-underline hover:bg-paper-2"
+      title={
+        c.died !== null ? `${c.name} · ${years}` : `${c.name} · ${years}, no death year on record`
+      }
+      className={`${COLUMNS} group h-[26px] items-center max-[900px]:h-[40px] text-ink no-underline hover:bg-paper-2`}
     >
-      {c.died === null && !openEnded ? (
-        <span
-          className="absolute top-1/2 h-[9px] w-[9px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-accent bg-paper"
-          style={{ left: `${left}%` }}
-        />
-      ) : (
-        <span
-          className={`absolute top-1/2 h-[9px] min-w-[3px] -translate-y-1/2 rounded-[1px] bg-accent/75 group-hover:bg-accent ${
-            openEnded
-              ? 'rounded-r-none [mask-image:linear-gradient(to_right,black_75%,transparent)]'
-              : ''
-          }`}
-          style={{ left: `${left}%`, width: `${right - left}%` }}
-        />
-      )}
-      <span
-        className="absolute top-1/2 -translate-y-1/2 bg-paper/85 px-1 font-display text-[13px] leading-none whitespace-nowrap"
-        style={
-          labelBefore ? { right: `calc(${100 - left}% + 2px)` } : { left: `calc(${right}% + 2px)` }
-        }
-      >
-        {c.short}
-        <span className="ml-[6px] font-meta text-[9.5px] text-muted tabular-nums">{years}</span>
+      <span className="flex min-w-0 items-baseline gap-2 max-[900px]:flex-col max-[900px]:gap-[3px]">
+        <span className="max-w-full min-w-0 truncate font-display text-[15px] leading-none">
+          {c.name}
+        </span>
+        <span className="shrink-0 font-meta text-[9.5px] text-muted tabular-nums">{years}</span>
+      </span>
+      <span className="relative mr-5 h-full">
+        {ticks.map((year) => (
+          <span
+            key={year}
+            aria-hidden
+            className="absolute inset-y-0 w-px bg-rule/50"
+            style={{ left: `${at(year)}%` }}
+          />
+        ))}
+        {c.died === null && !open ? (
+          // No death year, and born too long ago to be living: a birth mark, not a guessed life.
+          <span
+            className="absolute top-1/2 h-[9px] w-[9px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-accent bg-paper"
+            style={{ left: `${left}%` }}
+          />
+        ) : (
+          <span
+            className={`absolute top-1/2 h-[10px] min-w-[3px] -translate-y-1/2 rounded-[2px] bg-accent/70 group-hover:bg-accent ${
+              open
+                ? 'rounded-r-none [mask-image:linear-gradient(to_right,black_75%,transparent)]'
+                : ''
+            }`}
+            style={{ left: `${left}%`, width: `${at(endOf(c)) - left}%` }}
+          />
+        )}
       </span>
     </Link>
   );

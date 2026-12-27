@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { creditedAs, unnamedMovementNote, type LibraryWork, type Movement } from '@/lib/prelude';
 import { GAP_REASONS } from '@/lib/gap-reasons';
-import type { MusicBrainzGapCode } from '@/lib/musicbrainz-library';
 
 // A field MusicBrainz has not filled: labelled, because a blank reads as "nothing to say" rather
 // than "nobody has said it yet".
@@ -14,7 +13,9 @@ export function Missing({
   className?: string;
 }) {
   return (
-    <span className={`font-meta text-[0.62em] tracking-[0.14em] uppercase italic ${className}`}>
+    <span
+      className={`font-meta text-[0.62em] font-normal tracking-[0.14em] uppercase ${className}`}
+    >
       no {children} in MusicBrainz
     </span>
   );
@@ -57,36 +58,38 @@ export function MovementName({
   );
 }
 
+// What we don't know about a card, in one line under it; the reasons open on a click, since five of
+// them outweigh the title.
 export function GapNotes({ work }: { work: Pick<LibraryWork, 'gaps' | 'ownLink' | 'unmatched'> }) {
+  const reasons = [
+    ...(work.unmatched ? ['Spotify album, not on MusicBrainz yet'] : []),
+    ...(work.ownLink
+      ? [`Work matched by prelude.fm, not MusicBrainz (${work.ownLink} confidence)`]
+      : []),
+    ...work.gaps.map((code) => GAP_REASONS[code]),
+  ];
+  if (reasons.length === 0) return null;
   return (
-    <>
-      {work.unmatched && (
-        <p className="mt-[6px] font-meta text-[10px] tracking-[0.12em] text-accent uppercase">
-          Spotify album, not on MusicBrainz yet
-        </p>
-      )}
-      {work.ownLink && (
-        <p className="mt-[6px] font-meta text-[10px] tracking-[0.12em] text-accent uppercase">
-          Work matched by prelude.fm, not MusicBrainz ({work.ownLink} confidence)
-        </p>
-      )}
-      <Gaps codes={work.gaps} />
-    </>
-  );
-}
-
-function Gaps({ codes }: { codes: MusicBrainzGapCode[] }) {
-  if (codes.length === 0) return null;
-  return (
-    <p
-      title={codes.join(', ')}
-      className="mt-[6px] font-display text-[13px] leading-snug text-muted italic max-[900px]:text-[12.5px]"
+    <details
+      title={work.gaps.join(', ')}
+      className="group/gaps font-display text-[13px] leading-snug text-muted italic max-[900px]:text-[12.5px]"
     >
-      <span className="mr-[6px] font-meta text-[9px] tracking-[0.16em] uppercase not-italic">
-        Gaps
-      </span>
-      {codes.map((code) => GAP_REASONS[code]).join(' · ')}
-    </p>
+      <summary className="inline-block cursor-pointer list-none hover:text-ink-2 [&::-webkit-details-marker]:hidden">
+        {work.unmatched
+          ? 'not on MusicBrainz yet'
+          : work.ownLink
+            ? 'matched by prelude.fm'
+            : `${work.gaps.length} gap${work.gaps.length !== 1 ? 's' : ''} in the data`}
+        <span className="ml-[5px] inline-block transition-transform group-open/gaps:rotate-90">
+          ›
+        </span>
+      </summary>
+      <ul className="m-0 mt-[3px] list-none p-0">
+        {reasons.map((reason) => (
+          <li key={reason}>{reason}</li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

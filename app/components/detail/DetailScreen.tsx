@@ -9,8 +9,8 @@ import { useServerQuery } from '@/lib/use-server-query';
 import type { RecordingSummary, WorkSummary } from '@/lib/library-types';
 import { readMoreByComposer, readWorkPage } from '../catalog/catalog-api';
 import {
-  hexToRgba,
   initialsOf,
+  playable,
   queueFrom,
   withLiveLikes,
   workHref,
@@ -51,13 +51,6 @@ export function DetailScreen({
   useEffect(() => {
     if (detail) rememberWork(detail.work);
   }, [detail, rememberWork]);
-
-  const tint = work?.tint;
-  useEffect(() => {
-    if (!tint) return;
-    document.documentElement.style.setProperty('--room', hexToRgba(tint, 0.5));
-    return () => document.documentElement.style.setProperty('--room', 'transparent');
-  }, [tint]);
 
   if (page.status === 'loading' && !work) {
     return (
@@ -183,6 +176,7 @@ function Hero({
   onPlay: (movement: Movement) => void;
   onToggleLike: (trackId: string) => void;
 }) {
+  const first = playable(work.movements)[0];
   return (
     <section className="relative grid animate-enter grid-cols-[320px_1fr] grid-rows-[auto_1fr] gap-x-12 gap-y-[34px] pt-12 pb-14 max-[900px]:grid-cols-[96px_minmax(0,1fr)] max-[900px]:gap-x-4 max-[900px]:gap-y-5 max-[900px]:pt-5 max-[900px]:pb-[30px]">
       <div className="relative row-span-2 aspect-square self-start shadow-deep max-[900px]:row-span-1">
@@ -191,7 +185,7 @@ function Hero({
         </CoverArt>
         <span className="pointer-events-none absolute inset-0 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.15),inset_0_0_40px_rgba(0,0,0,0.2)]" />
         <div className="absolute top-full left-0 mt-[10px] font-display text-[14px] text-muted italic max-[900px]:hidden">
-          — {work.album}
+          {work.album}
         </div>
       </div>
 
@@ -220,7 +214,7 @@ function Hero({
           <WorkTitle work={work} />
         </h1>
 
-        <div className="font-display text-[14px] text-muted italic max-[900px]:text-[13px]">
+        <div className="font-display text-[17px] text-ink-2 italic max-[900px]:text-[14px]">
           {work.performer}
           {work.ensemble && (
             <>
@@ -236,8 +230,8 @@ function Hero({
           )}
         </div>
 
-        <div className="truncate font-display text-[13px] text-muted italic min-[901px]:hidden">
-          — {work.album}
+        <div className="font-display text-[13px] text-muted italic min-[901px]:hidden">
+          {work.album}
         </div>
 
         <GapNotes work={work} />
@@ -264,10 +258,17 @@ function Hero({
       </div>
 
       <div className="flex min-w-0 flex-col max-[900px]:col-span-2">
-        <div className="mb-3 flex items-baseline gap-5">
-          <h2 className="m-0 font-meta text-[10.5px] font-semibold tracking-[0.22em] text-muted uppercase">
-            Programme
-          </h2>
+        <div className="mb-3 flex items-center gap-5">
+          {first && (
+            <button
+              type="button"
+              onClick={() => onPlay(first)}
+              className="inline-flex cursor-pointer items-center gap-[9px] rounded-[2px] bg-ink py-[9px] pr-[15px] pl-[13px] font-meta text-[10px] tracking-[0.18em] text-paper uppercase transition-colors duration-150 hover:bg-accent active:scale-95"
+            >
+              <Icon name="play" size={12} />
+              Play
+            </button>
+          )}
           <AddToQueueButton work={work} className="-my-2 ml-auto py-2 text-muted hover:text-ink" />
         </div>
         {work.unmatched && (
@@ -287,23 +288,25 @@ function Hero({
   );
 }
 
+// Two desktop rows; the rest wait behind a button so "More by" isn't pages away.
+const OTHERS_SHOWN = 12;
+
 function OtherRecordings({ workId, others }: { workId: string; others: RecordingSummary[] }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? others : others.slice(0, OTHERS_SHOWN);
   return (
     <section className="pt-[30px] pb-[6px] max-[900px]:pt-[22px] max-[900px]:pb-1">
       <SectionHeading title="Other recordings of this work">
         {others.length} alternative{others.length !== 1 ? 's' : ''}
         {others.every((r) => r.popularity === null) && (
-          <span
-            title="MusicBrainz recordings have no comparable popularity score"
-            className="ml-2 text-accent"
-          >
+          <span title="MusicBrainz recordings have no comparable popularity score" className="ml-2">
             · unranked
           </span>
         )}
       </SectionHeading>
 
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-[22px] pt-[18px] pb-1 max-[900px]:grid-cols-[repeat(auto-fill,minmax(118px,1fr))] max-[900px]:gap-[14px]">
-        {others.map((r) => (
+      <div className="grid grid-cols-6 gap-[22px] pt-[18px] pb-1 max-[900px]:grid-cols-3 max-[900px]:gap-3">
+        {shown.map((r) => (
           <RecordingTile
             key={`${r.recordingId}:${r.albumId}`}
             workId={workId}
@@ -312,11 +315,21 @@ function OtherRecordings({ workId, others }: { workId: string; others: Recording
           />
         ))}
       </div>
+      {shown.length < others.length && (
+        <button
+          type="button"
+          onClick={() => setAll(true)}
+          className="mt-4 cursor-pointer font-meta text-[10px] tracking-[0.18em] text-muted uppercase transition-colors duration-150 hover:text-ink"
+        >
+          Show all {others.length} recordings
+        </button>
+      )}
     </section>
   );
 }
 
 const MORE_BY_COMPOSER_SHOWN = 8;
+const SUMMARY_ROWS = 6;
 
 function MoreByComposer({
   composer,
@@ -343,7 +356,7 @@ function MoreByComposer({
         <Link
           key={w.workId}
           href={workHref(w)}
-          className={`relative grid w-full grid-cols-[132px_1fr_240px] gap-7 border-b border-rule py-[26px] text-left no-underline hover:bg-[linear-gradient(90deg,var(--paper-2),transparent_60%)] max-[900px]:grid-cols-[84px_minmax(0,1fr)] max-[900px]:gap-[14px] ${
+          className={`relative grid w-full grid-cols-[132px_1fr_minmax(300px,36%)] gap-7 border-b border-rule py-[26px] text-left no-underline hover:bg-[linear-gradient(90deg,var(--paper-2),transparent_60%)] max-[900px]:grid-cols-[84px_minmax(0,1fr)] max-[900px]:gap-[14px] ${
             i >= MORE_BY_COMPOSER_SHOWN ? 'animate-rise' : ''
           }`}
         >
@@ -357,9 +370,6 @@ function MoreByComposer({
                 {initialsOf(composer)}
               </span>
             </CoverArt>
-            <span className="pointer-events-none absolute -right-2 -bottom-2 font-display text-[48px] leading-none font-bold text-paper [-webkit-text-stroke:1px_var(--ink)]">
-              {String(i + 1).padStart(2, '0')}
-            </span>
           </div>
 
           <div className="flex min-w-0 flex-col gap-[6px] pt-1">
@@ -395,17 +405,17 @@ function MoreByComposer({
               ) : (
                 <>
                   {w.performer}
-                  {w.ensemble && <span className="text-muted"> · {w.ensemble}</span>}
+                  {w.ensemble && <span className="text-muted italic"> · {w.ensemble}</span>}
                 </>
               )}
             </div>
           </div>
 
           <div className="flex min-w-0 flex-col border-l border-rule pl-[18px] max-[900px]:hidden">
-            <MovementList variant="summary" movements={w.movements} />
-            {w.partCount > w.movements.length && (
+            <MovementList variant="summary" movements={w.movements.slice(0, SUMMARY_ROWS)} />
+            {w.partCount > SUMMARY_ROWS && (
               <div className="mt-[9px] font-meta text-[10px] tracking-[0.12em] text-muted uppercase">
-                + {w.partCount - w.movements.length} more movements
+                + {w.partCount - Math.min(SUMMARY_ROWS, w.movements.length)} more movements
               </div>
             )}
           </div>

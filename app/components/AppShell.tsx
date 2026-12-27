@@ -221,9 +221,6 @@ export function AppShell({ children }: AppShellProps) {
       <LibraryProvider key={userId} accessToken={accessToken} userId={userId}>
         <ViewerIsAdminContext.Provider value={viewer?.isAdmin ?? false}>
           <NavSearchContext.Provider value={navSearch}>
-            <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-              <div className="absolute -top-[30%] -right-[15%] h-[80vw] w-[80vw] opacity-55 blur-[20px] transition-[background] duration-700 [background:radial-gradient(closest-side,var(--room),transparent_70%)]" />
-            </div>
             <PreludeNav
               current={current}
               query={query}

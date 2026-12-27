@@ -69,6 +69,8 @@ export function LibraryScreen() {
     if (sort === 'composer') {
       return [...list].sort(
         (a, b) =>
+          // Works with no composer on record go last, not first.
+          Number(a.composerFull === null) - Number(b.composerFull === null) ||
           (a.composerFull ?? '').localeCompare(b.composerFull ?? '', 'en') ||
           (a.title ?? '').localeCompare(b.title ?? '', 'en'),
       );
@@ -312,7 +314,8 @@ function Masthead({
 function Tally({ value, unit }: { value: number; unit: string }) {
   return (
     <span className="flex items-baseline gap-2">
-      <b className="font-semibold whitespace-nowrap text-ink not-italic">{value}</b> {unit}
+      <b className="font-semibold whitespace-nowrap text-ink not-italic">{value}</b>{' '}
+      {value === 1 ? unit.slice(0, -1) : unit}
     </span>
   );
 }
@@ -391,15 +394,15 @@ function GroupIndex({
 
   return (
     <nav
-      className={`no-bar relative flex flex-wrap gap-[6px] pt-[14px] pb-1 max-[900px]:flex-nowrap max-[900px]:overflow-x-auto max-[900px]:pt-[10px] ${
-        folded ? 'min-[901px]:max-h-[86px] min-[901px]:overflow-hidden' : ''
+      className={`no-bar relative flex flex-wrap gap-[6px] pt-[14px] pb-1 max-[900px]:flex-nowrap max-[900px]:overflow-x-auto max-[900px]:pt-[10px] max-[900px]:[mask-image:linear-gradient(to_right,black_85%,transparent)] ${
+        folded ? 'min-[901px]:max-h-[86px] min-[901px]:overflow-hidden min-[901px]:pr-[76px]' : ''
       }`}
     >
       {folded && (
         <button
           type="button"
           onClick={() => setAll(true)}
-          className="absolute right-0 bottom-1 hidden cursor-pointer bg-paper py-[7px] pl-4 font-meta text-[9.5px] tracking-[0.16em] text-muted uppercase shadow-[-12px_0_12px_var(--paper)] hover:text-ink min-[901px]:block"
+          className="absolute right-0 bottom-[7px] hidden cursor-pointer bg-paper py-[7px] pl-5 font-meta text-[9.5px] tracking-[0.16em] text-muted uppercase shadow-[-12px_0_12px_var(--paper)] hover:text-ink min-[901px]:block"
         >
           All {groups.length}
         </button>
