@@ -1,95 +1,93 @@
 'use client';
 
-import { useEffect, useState, useCallback, useRef } from 'react';
-import type { MaxInt, SavedTrack } from '@spotify/web-api-ts-sdk';
+import { useEffect, useRef, useState } from 'react';
+import type { MaxInt } from '@spotify/web-api-ts-sdk';
 import { createSpotifySdk } from '@/lib/spotify-sdk';
-import { getCachedLikedSongs, setCachedLikedSongs } from './liked-songs-cache';
+import type { LikedTrack } from './liked-library';
+import { keepLikedSongs, readKeptLikedSongs } from './liked-songs-cache';
+import { withNewLikes } from './liked-songs-merge';
 
 const spotifyClientId = process.env.NEXT_PUBLIC_SPOTIFY_CLIENT_ID ?? '';
 
+const PAGE = 50 as MaxInt<50>;
+/** Pages asked for at once: quick, without running into Spotify's rate limit. */
+const PAGES_AT_ONCE = 6;
+
 interface UseLikedSongsResult {
-  tracks: SavedTrack[];
+  /** Until `loading` ends, only the newest page. */
+  tracks: LikedTrack[];
   loading: boolean;
   refreshing: boolean;
   error: string | null;
-  total: number;
 }
 
-export function useLikedSongs(accessToken: string, userId: string): UseLikedSongsResult {
-  const [tracks, setTracks] = useState<SavedTrack[]>([]);
+/** `accessToken` is null until Spotify's token arrives; the kept list needn't wait for it. */
+export function useLikedSongs(accessToken: string | null, userId: string): UseLikedSongsResult {
+  // Undefined while the kept list is being read; null when there is none.
+  const [kept, setKept] = useState<LikedTrack[] | null | undefined>(undefined);
+  const [tracks, setTracks] = useState<LikedTrack[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [total, setTotal] = useState(0);
-  const fetchedFor = useRef<string | null>(null);
-
-  const fetchFromApi = useCallback(
-    async (showProgress = true) => {
-      const spotify = createSpotifySdk(accessToken, spotifyClientId);
-      const limit = 50 as MaxInt<50>;
-      const allTracks: SavedTrack[] = [];
-      let offset = 0;
-      let hasNext = true;
-      let apiTotal = 0;
-
-      while (hasNext) {
-        const page = await spotify.currentUser.tracks.savedTracks(limit, offset);
-        allTracks.push(...page.items);
-        apiTotal = page.total;
-        if (showProgress) {
-          setTracks([...allTracks]);
-          setTotal(page.total);
-        }
-        hasNext = Boolean(page.next);
-        offset += page.items.length;
-        if (page.items.length === 0) break;
-      }
-
-      setTracks(allTracks);
-      setTotal(apiTotal);
-      await setCachedLikedSongs(userId, allTracks);
-      return allTracks;
-    },
-    [accessToken, userId],
-  );
-
-  const fetch = useCallback(async () => {
-    setRefreshing(true);
-    setError(null);
-    let hasCachedTracks = false;
-
-    try {
-      const cached = await getCachedLikedSongs(userId);
-      if (cached) {
-        hasCachedTracks = cached.tracks.length > 0;
-        setTracks(cached.tracks);
-        setTotal(cached.tracks.length);
-
-        // A stale cache is still a whole library: show it now and refresh behind it.
-        if (hasCachedTracks) setLoading(false);
-
-        if (!cached.isStale) return;
-      }
-
-      await fetchFromApi(!hasCachedTracks);
-    } catch (err) {
-      // Keep showing an expired cache if the background refresh fails.
-      if (hasCachedTracks) {
-        console.error('Failed to refresh liked songs:', err);
-      } else {
-        setError(err instanceof Error ? err.message : 'An error occurred');
-      }
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [fetchFromApi, userId]);
+  const fetched = useRef(false);
 
   useEffect(() => {
-    if (fetchedFor.current === userId) return;
-    fetchedFor.current = userId;
-    fetch();
-  }, [fetch, userId]);
+    let cancelled = false;
+    readKeptLikedSongs(userId).then((found) => {
+      if (cancelled) return;
+      // A stale list is still a whole library: show it now and refresh behind it.
+      if (found?.length) {
+        setTracks(found);
+        setLoading(false);
+      }
+      setKept(found?.length ? found : null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
-  return { tracks, loading, refreshing, error, total };
+  useEffect(() => {
+    // Once a visit: a renewed token is no reason to read the library again.
+    if (accessToken === null || kept === undefined || fetched.current) return;
+    fetched.current = true;
+
+    const { currentUser } = createSpotifySdk(accessToken, spotifyClientId);
+    const readPage = async (offset: number) => {
+      const page = await currentUser.tracks.savedTracks(PAGE, offset);
+      const liked = page.items.flatMap(({ track, added_at }) =>
+        track?.id ? [{ id: track.id, addedAt: added_at }] : [],
+      );
+      return { liked, total: page.total };
+    };
+
+    (async () => {
+      try {
+        const newest = await readPage(0);
+        let all = withNewLikes(kept ?? [], newest.liked, newest.total);
+        if (!all) {
+          if (!kept) setTracks(newest.liked);
+          all = [...newest.liked];
+          for (let from = PAGE; from < newest.total; from += PAGE * PAGES_AT_ONCE) {
+            const offsets = Array.from({ length: PAGES_AT_ONCE }, (_, i) => from + i * PAGE);
+            const pages = await Promise.all(
+              offsets.filter((offset) => offset < newest.total).map(readPage),
+            );
+            all.push(...pages.flatMap((page) => page.liked));
+          }
+        }
+        setTracks(all);
+        if (all !== kept) await keepLikedSongs(userId, all);
+      } catch (err) {
+        // Keep showing the kept list if the refresh fails.
+        console.error('Failed to read liked songs:', err);
+        if (!kept) setError(err instanceof Error ? err.message : 'An error occurred');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    })();
+  }, [accessToken, kept, userId]);
+
+  return { tracks, loading, refreshing, error };
 }

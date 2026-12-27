@@ -25,6 +25,7 @@ const NO_LOCAL_PLAYBACK = 'Spotify’s player didn’t start in this browser.';
 
 // Events are read through a ref, so the player is set up once however often the caller re-renders.
 export function useLocalPlayer(
+  hasToken: boolean,
   getToken: () => string,
   events: LocalPlayerEvents,
 ): {
@@ -41,6 +42,7 @@ export function useLocalPlayer(
   });
 
   useEffect(() => {
+    if (!hasToken) return;
     const script = document.createElement('script');
     script.src = 'https://sdk.scdn.co/spotify-player.js';
     script.async = true;
@@ -101,7 +103,7 @@ export function useLocalPlayer(
       clearTimeout(timeout);
       playerRef.current?.disconnect();
     };
-  }, []);
+  }, [hasToken]);
 
   const player = useCallback(() => playerRef.current, []);
   const deviceId = useCallback(() => deviceIdRef.current, []);

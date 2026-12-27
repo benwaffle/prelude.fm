@@ -481,7 +481,7 @@ test('the detail of a work gathers every issue of it we can play', async () => {
   await seedOtherPerformance();
 
   const { getMusicBrainzWorkDetail } = await import('@/lib/musicbrainz-work-page');
-  const detail = await getMusicBrainzWorkDetail('sonata', null, ['track-i']);
+  const detail = await getMusicBrainzWorkDetail('sonata', null);
 
   assert.ok(detail);
   // Fullness is a fact about what we hold, not a guess at which is better.
@@ -545,7 +545,7 @@ test('a work and its arrangement each list the other’s recordings, but not ano
 
 test('asking for a work MusicBrainz cannot play returns nothing, not an empty card', async () => {
   const { getMusicBrainzWorkDetail } = await import('@/lib/musicbrainz-work-page');
-  assert.equal(await getMusicBrainzWorkDetail('not-a-work', null, []), null);
+  assert.equal(await getMusicBrainzWorkDetail('not-a-work', null), null);
 });
 
 test('a work lists every part MusicBrainz files under it, at every level, held or not', async () => {
@@ -1082,11 +1082,9 @@ test('more by the composer finds their other works, by MusicBrainz or by our own
     requests: 0,
   });
 
-  const { getMusicBrainzWorkDetail } = await import('@/lib/musicbrainz-work-page');
-  const detail = await getMusicBrainzWorkDetail('sonata', null);
-  assert.ok(detail);
+  const { getMoreByComposer } = await import('@/lib/musicbrainz-work-page');
   assert.deepEqual(
-    detail.moreByComposer.map((work) => [work.workId, work.trackIds]),
+    (await getMoreByComposer('sonata')).map((work) => [work.workId, work.trackIds]),
     [['fantasia', ['track-fantasia']]],
     'the work itself is excluded; the other is found through the own link',
   );

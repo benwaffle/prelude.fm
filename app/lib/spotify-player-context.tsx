@@ -118,12 +118,13 @@ export function SpotifyPlayerProvider({
   accessToken,
   children,
 }: {
-  accessToken: string;
+  /** Null until Spotify's token arrives; the player starts then. */
+  accessToken: string | null;
   children: ReactNode;
 }) {
-  const tokenRef = useRef(accessToken);
+  const tokenRef = useRef(accessToken ?? '');
   useEffect(() => {
-    tokenRef.current = accessToken;
+    tokenRef.current = accessToken ?? '';
   }, [accessToken]);
   const getToken = useCallback(() => tokenRef.current, []);
 
@@ -172,7 +173,7 @@ export function SpotifyPlayerProvider({
     local,
     player,
     deviceId: localDeviceId,
-  } = useLocalPlayer(getToken, {
+  } = useLocalPlayer(accessToken !== null, getToken, {
     onReady: (deviceId) => {
       setDevices((ds) => [localDevice(deviceId), ...ds.filter((d) => !d.isThisBrowser)]);
       // Play here unless the listener already chose; a device picked only because this player was
@@ -252,6 +253,7 @@ export function SpotifyPlayerProvider({
   }, [getOutput, setOutput, getToken, localDeviceId, applyRemoteState]);
 
   const refreshDevices = useCallback(async () => {
+    if (getToken() === '') return;
     try {
       const local = localDeviceId();
       const found = (await listDevices(getToken()))

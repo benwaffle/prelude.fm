@@ -2,16 +2,16 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { authClient } from '@/lib/auth-client';
-import { useIsAdmin } from '@/lib/use-is-admin';
 import { getQueuedTrackIds, submitToMatchQueue } from '@/app/actions/spotify';
 import { adminGapHref, gapRoute } from '@/app/admin/lib/gap-route';
-import type { MusicBrainzGapCode, UnresolvedLibraryTrack } from '@/lib/musicbrainz-library';
+import type { MusicBrainzGapCode } from '@/lib/musicbrainz-library';
+import type { GapTrack } from '@/lib/liked-library';
 import { GAP_REASONS as REASONS } from '@/lib/gap-reasons';
 import { useServerQuery } from '@/lib/use-server-query';
+import { useViewerIsAdmin } from '../AppShell';
 import { LoadFailure } from '../LoadFailure';
 
-export function GapStrip({ tracks }: { tracks: UnresolvedLibraryTrack[] }) {
+export function GapStrip({ tracks }: { tracks: GapTrack[] }) {
   const [open, setOpen] = useState(false);
   const [sent, setSent] = useState<Set<string>>(new Set());
   const [sending, setSending] = useState<Set<string>>(new Set());
@@ -38,16 +38,13 @@ export function GapStrip({ tracks }: { tracks: UnresolvedLibraryTrack[] }) {
       setSending((current) => without(current, trackId));
     }
   }
-  const { data: session } = authClient.useSession();
-  const isAdmin = useIsAdmin(session?.user?.id) === true;
+  const isAdmin = useViewerIsAdmin();
   if (tracks.length === 0) return null;
 
-  // Null: unplaced with no recorded reason. Its own group so the count matches what is listed.
-  const byReason = new Map<MusicBrainzGapCode | null, UnresolvedLibraryTrack[]>();
+  // No recorded reason is its own group, so the count matches what is listed.
+  const byReason = new Map<MusicBrainzGapCode | null, GapTrack[]>();
   for (const track of tracks) {
-    // The first gap is the one that stopped it; the rest follow from it.
-    const code = track.gaps[0]?.code ?? null;
-    byReason.set(code, [...(byReason.get(code) ?? []), track]);
+    byReason.set(track.code, [...(byReason.get(track.code) ?? []), track]);
   }
   const groups = Array.from(byReason).sort((left, right) => right[1].length - left[1].length);
 
@@ -96,11 +93,8 @@ export function GapStrip({ tracks }: { tracks: UnresolvedLibraryTrack[] }) {
                     >
                       <span className="min-w-0 truncate">
                         {track.providerTitle ?? track.spotifyTrackId}
-                        {track.musicBrainz?.recordingTitle && (
-                          <span className="not-italic">
-                            {' '}
-                            · MusicBrainz: {track.musicBrainz.recordingTitle}
-                          </span>
+                        {track.recordingTitle && (
+                          <span className="not-italic"> · MusicBrainz: {track.recordingTitle}</span>
                         )}
                       </span>
                       <button

@@ -1,12 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { usePlayer, usePlayerActions } from '@/lib/spotify-player-context';
 import { useLibrary } from '@/lib/library-context';
 import { useServerQuery } from '@/lib/use-server-query';
 import type { RecordingSummary, WorkSummary } from '@/lib/library-types';
-import { getMusicBrainzWorkPage } from '@/app/actions/library-mb';
+import { readMoreByComposer, readWorkPage } from '../catalog/catalog-api';
 import {
   hexToRgba,
   initialsOf,
@@ -31,26 +31,31 @@ export function DetailScreen({
   workId: string;
   recordingId: string | null;
 }) {
-  const { likedTrackIds, rememberWork, toggleLike } = useLibrary();
+  const { works, likedTrackIds, rememberWork, toggleLike } = useLibrary();
   const { currentTrack } = usePlayer();
   const { play } = usePlayerActions();
-  const page = useServerQuery(
-    () => getMusicBrainzWorkPage(workId, recordingId),
-    [workId, recordingId],
-  );
+  const page = useServerQuery(() => readWorkPage(workId, recordingId), [workId, recordingId]);
+  const more = useServerQuery(() => readMoreByComposer(workId), [workId]);
   const detail = page.status === 'ready' ? page.data : null;
+  // Opened from the library, the recording asked for is already here: show it while the page loads.
+  const work =
+    detail?.work ??
+    (page.status === 'loading' && recordingId
+      ? works.find((card) => card.workId === workId && card.recordingId === recordingId)
+      : undefined);
 
   useEffect(() => {
     if (detail) rememberWork(detail.work);
   }, [detail, rememberWork]);
 
+  const tint = work?.tint;
   useEffect(() => {
-    if (!detail) return;
-    document.documentElement.style.setProperty('--room', hexToRgba(detail.work.tint, 0.5));
+    if (!tint) return;
+    document.documentElement.style.setProperty('--room', hexToRgba(tint, 0.5));
     return () => document.documentElement.style.setProperty('--room', 'transparent');
-  }, [detail]);
+  }, [tint]);
 
-  if (page.status === 'loading') {
+  if (page.status === 'loading' && !work) {
     return (
       <main className="mx-auto max-w-[1280px] px-6 pt-16 pb-[180px] max-[900px]:px-4">
         <p className="font-display text-[15px] text-muted italic">Fetching the recording…</p>
@@ -58,7 +63,7 @@ export function DetailScreen({
     );
   }
 
-  if (page.status === 'error' || !detail) {
+  if (page.status === 'error' || !work) {
     return (
       <main className="mx-auto max-w-[1280px] px-6 pt-16 pb-[180px] max-[900px]:px-4">
         {page.status === 'error' ? (
@@ -78,7 +83,6 @@ export function DetailScreen({
     );
   }
 
-  const { work, others, moreByComposer } = detail;
   // The context knows the live liked set; trust it over the server snapshot.
   const movements = withLiveLikes(work.movements, likedTrackIds);
 
@@ -98,24 +102,43 @@ export function DetailScreen({
 
       <Hero
         work={{ ...work, movements }}
-        imslpUrl={detail.imslpUrl}
+        imslpUrl={detail?.imslpUrl ?? null}
         currentTrackId={currentTrack?.id ?? null}
         onPlay={playFrom}
         onToggleLike={toggleLike}
       />
 
-      {others.length > 0 && <OtherRecordings workId={workId} others={others} />}
-
-      {moreByComposer.length > 0 && work.composerFull && (
-        <MoreByComposer
-          key={work.id}
-          composer={work.composerFull}
-          works={moreByComposer}
-          likedTrackIds={likedTrackIds}
-        />
+      {!detail && <Loading>Looking for other recordings…</Loading>}
+      {detail && detail.others.length > 0 && (
+        <OtherRecordings workId={workId} others={detail.others} />
       )}
+
+      {work.composerFull &&
+        (more.status === 'loading' ? (
+          <Loading>Looking for more by {work.composerFull}…</Loading>
+        ) : more.status === 'error' ? (
+          <LoadFailure
+            className="pt-9 font-display text-[15px] text-accent italic"
+            what={`more by ${work.composerFull}`}
+            error={more.message}
+            onRetry={more.retry}
+          />
+        ) : (
+          more.data.length > 0 && (
+            <MoreByComposer
+              key={work.id}
+              composer={work.composerFull}
+              works={more.data}
+              likedTrackIds={likedTrackIds}
+            />
+          )
+        ))}
     </main>
   );
+}
+
+function Loading({ children }: { children: ReactNode }) {
+  return <p className="pt-9 font-display text-[15px] text-muted italic">{children}</p>;
 }
 
 function Hero({

@@ -15,9 +15,13 @@ import { useLikedSongs } from '@/lib/use-liked-songs';
 import { useServerQuery } from '@/lib/use-server-query';
 import { usePlayer } from '@/lib/spotify-player-context';
 import type { NowPlayingTrack } from '@/lib/spotify/now-playing-track';
-import { getMusicBrainzLibrary } from '@/app/actions/library-mb';
-import type { UnresolvedLibraryTrack } from '@/lib/musicbrainz-library';
-import type { MusicBrainzLibrary } from '@/lib/musicbrainz-library-view';
+import { keepLibrary, readKeptLibrary } from '@/lib/liked-songs-cache';
+import {
+  readLikedLibrary,
+  type GapTrack,
+  type LikedLibrary,
+  type LikedTrack,
+} from '@/lib/liked-library';
 import { withLiveLikes, type LibraryWork, type Movement } from '@/lib/prelude';
 
 const spotifyClientId = process.env.NEXT_PUBLIC_SPOTIFY_CLIENT_ID ?? '';
@@ -30,20 +34,22 @@ interface Placement {
 interface LibraryContextValue {
   works: LibraryWork[];
   /** Empty under the production reader, which reports an unplaceable track only as absent. */
-  gapTracks: UnresolvedLibraryTrack[];
+  gapTracks: GapTrack[];
   likedTrackIds: Set<string>;
-  /** A stale cache counts as a library. */
-  loading: boolean;
+  /** False while there is nothing to show, or only the newest likes. */
+  complete: boolean;
+  /** The library is being read again; what is shown may be out of date. */
   refreshing: boolean;
-  matching: boolean;
   error: string | null;
   matchFailure: { message: string; retry: () => void } | null;
-  totalSaved: number;
   toggleLike: (trackId: string) => void;
   /** So the player can name a work the library doesn't hold. Never shown in the library. */
   rememberWork: (work: LibraryWork) => void;
   placements: Map<string, Placement>;
 }
+
+const snapshotOf = (tracks: LikedTrack[]) =>
+  tracks.length === 0 ? '' : `${tracks.length}:${tracks[0].id}:${tracks[tracks.length - 1].id}`;
 
 const LibraryContext = createContext<LibraryContextValue | null>(null);
 
@@ -52,17 +58,18 @@ export function LibraryProvider({
   userId,
   children,
 }: {
-  accessToken: string;
+  /** Null until Spotify's token arrives: the kept library is shown without it. */
+  accessToken: string | null;
   userId: string;
   children: ReactNode;
 }) {
-  const { tracks, loading, refreshing, error, total } = useLikedSongs(accessToken, userId);
+  const { tracks, loading, refreshing, error } = useLikedSongs(accessToken, userId);
   const [known, setKnown] = useState<Map<string, LibraryWork>>(new Map());
   // Optimistic overrides so a heart responds before Spotify confirms.
   const [pendingLikes, setPendingLikes] = useState<Map<string, boolean>>(new Map());
 
   const likedTrackIds = useMemo(() => {
-    const next = new Set(tracks.map((t) => t.track.id));
+    const next = new Set(tracks.map((t) => t.id));
     for (const [trackId, liked] of pendingLikes) {
       if (liked) next.add(trackId);
       else next.delete(trackId);
@@ -70,34 +77,64 @@ export function LibraryProvider({
     return next;
   }, [tracks, pendingLikes]);
 
+  // The library as last shown on this device, until the server has read it again.
+  const [kept, setKept] = useState<{ text: string; library: LikedLibrary } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    readKeptLibrary(userId).then((text) => {
+      if (text !== null && !cancelled) setKept({ text, library: JSON.parse(text) });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
   // Resolve as soon as we hold a whole library, stale cache included. Keyed on `loading` and one
   // snapshot (size and ends) so each snapshot is resolved once, not once per page.
-  const snapshot =
-    loading || tracks.length === 0
-      ? ''
-      : `${tracks.length}:${tracks[0].track.id}:${tracks[tracks.length - 1].track.id}`;
+  const snapshot = loading ? '' : snapshotOf(tracks);
   const match = useServerQuery(
     snapshot
-      ? () =>
-          getMusicBrainzLibrary(
-            tracks.map((t) => t.track.id),
-            tracks.map((t) => [t.track.id, t.added_at] as [string, string]),
-          )
+      ? async () => {
+          const text = await readLikedLibrary(tracks);
+          void keepLibrary(userId, text);
+          return { text, library: JSON.parse(text) as LikedLibrary };
+        }
       : null,
     [snapshot],
   );
 
-  // Keep showing the last matched library while a newer snapshot is matched.
-  const [matched, setMatched] = useState<MusicBrainzLibrary | null>(null);
+  // Keep showing the last matched library while a newer snapshot is matched. An unchanged one is
+  // left alone, so nothing on screen is drawn again.
+  const [matched, setMatched] = useState<{ text: string; library: LikedLibrary } | null>(null);
   if (match.status === 'ready' && match.data !== matched) setMatched(match.data);
+  const whole = matched && matched.text !== kept?.text ? matched.library : (kept?.library ?? null);
+
+  // A first visit has nothing kept, and a whole library takes seconds: the newest likes come first.
+  const newest = !whole && loading ? snapshotOf(tracks) : '';
+  const [first, setFirst] = useState<LikedLibrary | null>(null);
+  useEffect(() => {
+    if (!newest) return;
+    let cancelled = false;
+    readLikedLibrary(tracks)
+      .then((text) => {
+        if (!cancelled) setFirst(JSON.parse(text));
+      })
+      // The whole library is on its way, and says so itself if it fails.
+      .catch((err) => console.error('Failed to match the newest likes:', err));
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `newest` stands in for `tracks`
+  }, [newest]);
+  const library = whole ?? first;
 
   const works = useMemo(
     () =>
-      (matched?.works ?? []).map((w) => ({
+      (library?.works ?? []).map((w) => ({
         ...w,
         movements: withLiveLikes(w.movements, likedTrackIds),
       })),
-    [matched, likedTrackIds],
+    [library, likedTrackIds],
   );
 
   const placements = useMemo(() => {
@@ -119,6 +156,7 @@ export function LibraryProvider({
 
   const toggleLike = useCallback(
     (trackId: string) => {
+      if (accessToken === null) return;
       const nextLiked = !likedTrackIds.has(trackId);
       setPendingLikes((prev) => new Map(prev).set(trackId, nextLiked));
 
@@ -151,8 +189,8 @@ export function LibraryProvider({
   useEffect(() => {
     if (!unplacedId || lookedUp.current.has(unplacedId)) return;
     lookedUp.current.add(unplacedId);
-    getMusicBrainzLibrary([unplacedId])
-      .then(({ works: cards }) => cards.forEach(rememberWork))
+    readLikedLibrary([{ id: unplacedId, addedAt: '' }])
+      .then((text) => (JSON.parse(text) as LikedLibrary).works.forEach(rememberWork))
       .catch((err) => console.error('Failed to look up the playing track:', err));
   }, [unplacedId, rememberWork]);
 
@@ -166,29 +204,27 @@ export function LibraryProvider({
   const value = useMemo<LibraryContextValue>(
     () => ({
       works,
-      gapTracks: matched?.unresolvedTracks ?? [],
+      gapTracks: whole?.gapTracks ?? [],
       likedTrackIds,
-      loading,
-      refreshing,
-      matching: snapshot !== '' && match.status === 'loading',
+      complete: whole !== null || (!loading && tracks.length === 0),
+      refreshing: refreshing || (snapshot !== '' && match.status === 'loading'),
       error,
       matchFailure,
-      totalSaved: total,
       toggleLike,
       rememberWork,
       placements,
     }),
     [
       works,
-      matched,
+      whole,
       likedTrackIds,
       loading,
+      tracks.length,
       refreshing,
       snapshot,
       match.status,
       error,
       matchFailure,
-      total,
       toggleLike,
       rememberWork,
       placements,

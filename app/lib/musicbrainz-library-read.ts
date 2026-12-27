@@ -1,7 +1,7 @@
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, getTableColumns, inArray } from 'drizzle-orm';
 import { db, type DatabaseExecutor } from './db';
 import { forChunks } from './db/chunked';
-import { heldWorkLinks } from './db/held-work-links';
+import { packed } from './db/packed';
 import {
   mbArtist,
   mbRecording,
@@ -32,7 +32,10 @@ import type {
   ReleaseResolution,
   TrackAnchorFact,
 } from './musicbrainz-library-facts';
-import { catalogedComposerMbids, classifyTracks } from './musicbrainz-track-classification';
+import {
+  catalogedComposerMbids,
+  readClassificationInputs,
+} from './musicbrainz-track-classification';
 import { portraitOf } from './prelude';
 
 // Reads only provider tables, `track_recording` and `mb_*`: the projection can't show what this
@@ -75,19 +78,17 @@ export async function loadMusicBrainzLibraryFacts(
   const requestedTrackIds = Array.from(new Set(spotifyTrackIds));
   if (requestedTrackIds.length === 0) return emptyFacts([]);
 
-  // Asked now and awaited last: it reads on its own and nothing below needs it.
-  const classifications = classifyTracks(requestedTrackIds, { preferStored: true }, database);
-  // Settled here so a failure elsewhere cannot leave it as an unhandled rejection.
-  classifications.catch(() => {});
-
   // Only the requested tracks' anchors. Other issues of the same performance on albums the caller
   // didn't ask about are never shown, and once the crawl holds every compilation a recording is on
   // they would multiply the read.
-  const [anchorRows, links] = await Promise.all([
+  const [anchorRows, { links, workMbids, classify }] = await Promise.all([
     forChunks(requestedTrackIds, (chunk) =>
-      database.select().from(trackRecording).where(inArray(trackRecording.spotifyTrackId, chunk)),
+      packed(
+        database.select().from(trackRecording).where(inArray(trackRecording.spotifyTrackId, chunk)),
+        database,
+      ),
     ),
-    heldWorkLinks({ tracks: requestedTrackIds }, database),
+    readClassificationInputs(requestedTrackIds, { preferStored: true }, database),
   ]);
   const recordingMbids = new Set(anchorRows.map((anchor) => anchor.recordingMbid));
   const anchorByTrackId = new Map(anchorRows.map((anchor) => [anchor.spotifyTrackId, anchor]));
@@ -121,36 +122,42 @@ export async function loadMusicBrainzLibraryFacts(
   // Tracks and their albums in one round trip.
   const [providerTrackRows, albumRows, recordingRows, creditRows, workRows] = await Promise.all([
     forChunks(requestedTrackIds, (chunk) =>
-      database.select().from(spotifyTrack).where(inArray(spotifyTrack.spotifyId, chunk)),
+      packed(
+        database.select().from(spotifyTrack).where(inArray(spotifyTrack.spotifyId, chunk)),
+        database,
+      ),
     ),
     forChunks(requestedTrackIds, (chunk) =>
-      database
-        .select()
-        .from(spotifyAlbum)
-        .where(
-          inArray(
-            spotifyAlbum.spotifyId,
-            database
-              .select({ spotifyAlbumId: spotifyTrack.spotifyAlbumId })
-              .from(spotifyTrack)
-              .where(inArray(spotifyTrack.spotifyId, chunk)),
+      packed(
+        database
+          .select()
+          .from(spotifyAlbum)
+          .where(
+            inArray(
+              spotifyAlbum.spotifyId,
+              database
+                .select({ spotifyAlbumId: spotifyTrack.spotifyAlbumId })
+                .from(spotifyTrack)
+                .where(inArray(spotifyTrack.spotifyId, chunk)),
+            ),
           ),
-        ),
+        database,
+      ),
     ),
     forChunks(recordingMbids, (chunk) =>
-      database.select().from(mbRecording).where(inArray(mbRecording.mbid, chunk)),
+      packed(database.select().from(mbRecording).where(inArray(mbRecording.mbid, chunk)), database),
     ),
     forChunks(recordingMbids, (chunk) =>
-      database
-        .select()
-        .from(mbRecordingCredit)
-        .where(inArray(mbRecordingCredit.recordingMbid, chunk)),
+      packed(
+        database
+          .select()
+          .from(mbRecordingCredit)
+          .where(inArray(mbRecordingCredit.recordingMbid, chunk)),
+        database,
+      ),
     ),
-    readWorkNeighbourhood(
-      [...links].map((link) => link.workMbid),
-      database,
-      { wholeTrees: true },
-    ),
+    // Every work the tracks may play, including those only the classification looks at.
+    readWorkNeighbourhood(workMbids, database, { wholeTrees: true }),
   ]);
   const providerAlbumRows = Array.from(
     new Map(albumRows.map((album) => [album.spotifyId, album])).values(),
@@ -178,24 +185,46 @@ export async function loadMusicBrainzLibraryFacts(
     isrcRecordings,
   ] = await Promise.all([
     forChunks(releaseMbids, (chunk) =>
-      database.select().from(mbRelease).where(inArray(mbRelease.mbid, chunk)),
+      packed(database.select().from(mbRelease).where(inArray(mbRelease.mbid, chunk)), database),
+    ),
+    // Only the places the requested tracks stand at: a whole tracklist is mostly other tracks.
+    forChunks(requestedTrackIds, (chunk) =>
+      packed(
+        database
+          .selectDistinct(getTableColumns(mbReleaseTrack))
+          .from(spotifyTrack)
+          .innerJoin(spotifyAlbum, eq(spotifyAlbum.spotifyId, spotifyTrack.spotifyAlbumId))
+          .innerJoin(
+            mbReleaseTrack,
+            and(
+              eq(mbReleaseTrack.releaseMbid, spotifyAlbum.mbReleaseId),
+              eq(mbReleaseTrack.medium, spotifyTrack.discNumber),
+              eq(mbReleaseTrack.position, spotifyTrack.trackNumber),
+            ),
+          )
+          .where(inArray(spotifyTrack.spotifyId, chunk)),
+        database,
+      ),
     ),
     forChunks(releaseMbids, (chunk) =>
-      database.select().from(mbReleaseTrack).where(inArray(mbReleaseTrack.releaseMbid, chunk)),
-    ),
-    forChunks(releaseMbids, (chunk) =>
-      database.select().from(mbReleaseUrl).where(inArray(mbReleaseUrl.releaseMbid, chunk)),
+      packed(
+        database.select().from(mbReleaseUrl).where(inArray(mbReleaseUrl.releaseMbid, chunk)),
+        database,
+      ),
     ),
     readWorkCatalogue(
       workRows.map((work) => work.mbid),
       database,
     ),
     forChunks([...composerMbids, ...creditRows.map((credit) => credit.artistMbid)], (chunk) =>
-      database
-        .select({ artist: mbArtist, images: spotifyArtist.images })
-        .from(mbArtist)
-        .leftJoin(spotifyArtist, eq(spotifyArtist.spotifyId, mbArtist.spotifyArtistId))
-        .where(inArray(mbArtist.mbid, chunk)),
+      packed(
+        database
+          .select({ artist: mbArtist, images: spotifyArtist.images })
+          .from(mbArtist)
+          .leftJoin(spotifyArtist, eq(spotifyArtist.spotifyId, mbArtist.spotifyArtistId))
+          .where(inArray(mbArtist.mbid, chunk)),
+        database,
+      ),
     ),
     catalogedComposerMbids(composerMbids, database),
     readIsrcRecordings(unanchoredIsrcs, database),
@@ -215,7 +244,14 @@ export async function loadMusicBrainzLibraryFacts(
 
   return {
     requestedTrackIds,
-    classifications: await classifications,
+    classifications: classify({
+      works: workRows,
+      // MusicBrainz's own references; ours name no series.
+      catalogedWorkMbids: new Set(
+        catalogueRows.flatMap((row) => (row.seriesMbid ? [row.workMbid] : [])),
+      ),
+      catalogedComposers,
+    }),
     providerAlbums: providerAlbumRows.map(
       (album): ProviderAlbumFact => ({
         spotifyAlbumId: album.spotifyId,

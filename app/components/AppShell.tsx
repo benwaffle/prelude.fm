@@ -1,11 +1,20 @@
 'use client';
 
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
+import { preconnect } from 'react-dom';
 import { usePathname } from 'next/navigation';
 import { authClient } from '@/lib/auth-client';
 import { SpotifyPlayerProvider } from '@/lib/spotify-player-context';
 import { LibraryProvider } from '@/lib/library-context';
-import { getSpotifyToken } from '@/app/actions/spotify';
+import { readViewer, type Viewer } from '@/lib/viewer';
 import { PreludeNav } from './PreludeNav';
 import { PlayerBar } from './PlayerBar';
 import { MobileTabs } from './MobileTabs';
@@ -26,6 +35,35 @@ export function useNavSearch(): NavSearch {
   return useContext(NavSearchContext);
 }
 
+const ViewerIsAdminContext = createContext(false);
+
+/** False until the server says so. */
+export function useViewerIsAdmin(): boolean {
+  return useContext(ViewerIsAdminContext);
+}
+
+// Who was signed in here last, so their library opens at once from this device's own copy while
+// the server confirms it. Only an id: the session itself stays in its cookie.
+const LAST_USER_KEY = 'prelude:last-user';
+const noSubscription = () => () => {};
+
+function lastUserId(): string | null {
+  try {
+    return localStorage.getItem(LAST_USER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function rememberUser(userId: string | null) {
+  try {
+    if (userId) localStorage.setItem(LAST_USER_KEY, userId);
+    else localStorage.removeItem(LAST_USER_KEY);
+  } catch {
+    // Storage is blocked: the next visit just waits for the server.
+  }
+}
+
 interface AppShellProps {
   children: ReactNode;
 }
@@ -42,9 +80,9 @@ function sectionFor(pathname: string): {
 export function AppShell({ children }: AppShellProps) {
   const pathname = usePathname();
   const { current, placeholder } = sectionFor(pathname);
-  const { data: session, isPending } = authClient.useSession();
+  const remembered = useSyncExternalStore(noSubscription, lastUserId, () => null);
+  const [viewer, setViewer] = useState<Viewer | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
-  const [tokenUserId, setTokenUserId] = useState<string | null>(null);
   const [tokenError, setTokenError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const navSearch = useMemo(() => ({ query, setQuery }), [query]);
@@ -58,25 +96,34 @@ export function AppShell({ children }: AppShellProps) {
   }
 
   useEffect(() => {
-    if (!session) return;
     let cancelled = false;
-
     let expiresAt = 0;
     let inFlight = false;
 
     const refresh = () => {
       if (inFlight || Date.now() < expiresAt - TOKEN_RENEW_BEFORE_MS) return;
       inFlight = true;
-      getSpotifyToken()
-        .then((token) => {
+      readViewer()
+        .then((next) => {
           if (cancelled) return;
-          expiresAt = token.expiresAt;
-          setAccessToken(token.accessToken);
-          setTokenUserId(session.user.id);
+          // A session that ends mid-visit leaves what is playing alone; the next visit signs in.
+          if (expiresAt !== 0 && !next.user) return;
+          if (!next.user) {
+            expiresAt = Infinity;
+            rememberUser(null);
+          } else {
+            rememberUser(next.user.id);
+            if (!next.spotify || 'error' in next.spotify) {
+              throw new Error(next.spotify?.error ?? 'No Spotify access token');
+            }
+            expiresAt = next.spotify.expiresAt;
+            setAccessToken(next.spotify.accessToken);
+          }
+          setViewer(next);
           setTokenError(null);
         })
         .catch((err) => {
-          console.error('Error fetching token:', err);
+          console.error('Error reading the session:', err);
           // Only the first token blocks the app; a failed renewal is retried on the next check.
           if (!cancelled && expiresAt === 0) {
             setTokenError(err instanceof Error ? err.message : 'Unknown error');
@@ -95,13 +142,10 @@ export function AppShell({ children }: AppShellProps) {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [session]);
+  }, []);
 
-  // Better Auth resolves the session on the client; showing sign-in on first paint would flash it
-  // at signed-in users.
-  if (isPending) return <Interlude>Opening the hall…</Interlude>;
-
-  if (!session) return <SignIn />;
+  preconnect('https://i.scdn.co');
+  preconnect('https://api.spotify.com', { crossOrigin: 'anonymous' });
 
   if (tokenError) {
     return (
@@ -119,27 +163,33 @@ export function AppShell({ children }: AppShellProps) {
     );
   }
 
-  if (!accessToken || tokenUserId !== session.user.id) return <Interlude>Tuning up…</Interlude>;
+  if (viewer && !viewer.user) return <SignIn />;
+
+  // Showing sign-in before the server answers would flash it at signed-in users.
+  const userId = viewer?.user?.id ?? remembered;
+  if (!userId) return <Interlude>Opening the hall…</Interlude>;
 
   return (
     <SpotifyPlayerProvider accessToken={accessToken}>
-      <LibraryProvider key={session.user.id} accessToken={accessToken} userId={session.user.id}>
-        <NavSearchContext.Provider value={navSearch}>
-          <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
-            <div className="absolute -top-[30%] -right-[15%] h-[80vw] w-[80vw] opacity-55 blur-[20px] transition-[background] duration-700 [background:radial-gradient(closest-side,var(--room),transparent_70%)]" />
-          </div>
-          <PreludeNav
-            current={current}
-            query={query}
-            setQuery={setQuery}
-            placeholder={placeholder}
-          />
-          <div className="relative z-[1] min-h-screen">{children}</div>
-          <div className="fixed inset-x-0 bottom-0 z-10">
-            <PlayerBar />
-            <MobileTabs current={current} />
-          </div>
-        </NavSearchContext.Provider>
+      <LibraryProvider key={userId} accessToken={accessToken} userId={userId}>
+        <ViewerIsAdminContext.Provider value={viewer?.isAdmin ?? false}>
+          <NavSearchContext.Provider value={navSearch}>
+            <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+              <div className="absolute -top-[30%] -right-[15%] h-[80vw] w-[80vw] opacity-55 blur-[20px] transition-[background] duration-700 [background:radial-gradient(closest-side,var(--room),transparent_70%)]" />
+            </div>
+            <PreludeNav
+              current={current}
+              query={query}
+              setQuery={setQuery}
+              placeholder={placeholder}
+            />
+            <div className="relative z-[1] min-h-screen">{children}</div>
+            <div className="fixed inset-x-0 bottom-0 z-10">
+              <PlayerBar />
+              <MobileTabs current={current} />
+            </div>
+          </NavSearchContext.Provider>
+        </ViewerIsAdminContext.Provider>
       </LibraryProvider>
     </SpotifyPlayerProvider>
   );

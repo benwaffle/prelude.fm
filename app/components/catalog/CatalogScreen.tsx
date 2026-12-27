@@ -10,11 +10,7 @@ import type {
   CatalogWork,
   CatalogWorkHeader,
 } from '@/lib/library-types';
-import {
-  searchCatalogComposers,
-  searchMusicBrainzWorks,
-  type WorkSearchHit,
-} from '@/app/actions/catalog-mb';
+import type { WorkSearchHit } from '@/app/actions/catalog-mb';
 import type { CatalogComposerList } from '@/lib/musicbrainz-composer-catalogue';
 import { useLibrary } from '@/lib/library-context';
 import { useServerQuery, type ServerQuery } from '@/lib/use-server-query';
@@ -27,7 +23,13 @@ import { LoadFailure } from '../LoadFailure';
 import { Arrangements } from '../work/Arrangements';
 import { Badge, RecordingTile } from '../work/RecordingTile';
 import { Missing } from '../work/WorkText';
-import { readComposers, readComposerWorks, readWorkRecordings } from './catalog-api';
+import {
+  readComposers,
+  readComposerWorks,
+  readWorkRecordings,
+  searchComposers,
+  searchWorks,
+} from './catalog-api';
 import { catalogHref, parseCatalogUrl } from './catalog-url';
 
 const SEARCH_DELAY_MS = 180;
@@ -59,13 +61,12 @@ export function CatalogScreen() {
   // all of them (L 413 finds Kk. 9).
   const trimmed = query.trim();
   const searched = useSettled(trimmed, SEARCH_DELAY_MS);
-  const hits = useServerQuery(
-    searched.length >= 2 ? () => searchMusicBrainzWorks(searched) : null,
-    [searched],
-  );
+  const hits = useServerQuery(searched.length >= 2 ? () => searchWorks(searched) : null, [
+    searched,
+  ]);
   // The list holds only composers with something playable; the rest are found by name.
   const composerHits = useServerQuery(
-    searched.length >= 2 ? () => searchCatalogComposers(searched) : null,
+    searched.length >= 2 ? () => searchComposers(searched) : null,
     [searched],
   );
 

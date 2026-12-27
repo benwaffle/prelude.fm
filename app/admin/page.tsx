@@ -4,7 +4,9 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { authClient } from '@/lib/auth-client';
-import { useIsAdmin } from '@/lib/use-is-admin';
+import { useServerQuery } from '@/lib/use-server-query';
+import { readViewer } from '@/lib/viewer';
+import { LoadFailure } from '@/app/components/LoadFailure';
 import { GatewayBar } from './components/GatewayBar';
 import { AdminFailureNotice, AdminFailureProvider } from './components/AdminFailure';
 import { Spinner } from './components/Spinner';
@@ -41,15 +43,13 @@ export default function AdminPage() {
 }
 
 function AdminPageContent() {
-  const { data: session, isPending } = authClient.useSession();
+  const viewer = useServerQuery(readViewer, []);
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { page, albumFilter, focus } = parseAdminUrl(searchParams);
 
-  const isAdmin = useIsAdmin(session?.user?.id);
-
-  if (isPending || (session && isAdmin === null)) {
+  if (viewer.status === 'loading') {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <Spinner className="h-4 w-4" />
@@ -57,7 +57,12 @@ function AdminPageContent() {
     );
   }
 
-  if (!session) {
+  if (viewer.status === 'error') {
+    return <LoadFailure what="your sign-in" error={viewer.message} onRetry={viewer.retry} />;
+  }
+
+  const { user, isAdmin } = viewer.data;
+  if (!user) {
     return (
       <Gate
         body="Sign in to continue."
@@ -81,7 +86,7 @@ function AdminPageContent() {
   if (!isAdmin) {
     return (
       <Gate
-        body={`Signed in as ${session.user?.name ?? 'someone else'}. This page is for another account.`}
+        body={`Signed in as ${user.name}. This page is for another account.`}
         action={
           <Link className="act" href="/">
             Back to the player

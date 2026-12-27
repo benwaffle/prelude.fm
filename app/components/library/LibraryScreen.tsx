@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { usePlayer, usePlayerActions } from '@/lib/spotify-player-context';
 import { LoadFailure } from '../LoadFailure';
 import { useLibrary } from '@/lib/library-context';
@@ -19,14 +20,27 @@ const SORTS: [Sort, string][] = [
   ['era', 'Era'],
 ];
 
+// Drawing over a thousand cards takes a phone seconds, so they are drawn as the reader nears them.
+const CARDS_AT_ONCE = 40;
+const DRAW_AHEAD = '3000px';
+// Kept between visits to the page, so coming back lands where the reader left.
+let lastDrawn = CARDS_AT_ONCE;
+
 export function LibraryScreen() {
-  const { works, gapTracks, loading, refreshing, matching, error, matchFailure, toggleLike } =
-    useLibrary();
+  const { works, gapTracks, complete, refreshing, error, matchFailure, toggleLike } = useLibrary();
   const { currentTrack } = usePlayer();
   const { play } = usePlayerActions();
   const { query, setQuery } = useNavSearch();
   const [sort, setSort] = useState<Sort>('added');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [drawn, setDrawn] = useState(lastDrawn);
+  useEffect(() => {
+    lastDrawn = drawn;
+  }, [drawn]);
+  const drawMore = useCallback(
+    () => startTransition(() => setDrawn((count) => count + CARDS_AT_ONCE)),
+    [],
+  );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -71,7 +85,9 @@ export function LibraryScreen() {
   }, [works, query, sort]);
 
   const groups = useMemo(() => {
-    if (sort === 'added') return [{ key: null as string | null, works: likedWorks }];
+    if (sort === 'added') {
+      return [{ key: null as string | null, works: likedWorks, count: likedWorks.length }];
+    }
     const by = new Map<string, LibraryWork[]>();
     for (const w of likedWorks) {
       const key =
@@ -80,8 +96,20 @@ export function LibraryScreen() {
       if (bucket) bucket.push(w);
       else by.set(key, [w]);
     }
-    return Array.from(by, ([key, group]) => ({ key, works: group }));
+    return Array.from(by, ([key, group]) => ({ key, works: group, count: group.length }));
   }, [likedWorks, sort]);
+
+  // The first `drawn` cards, in the groups they fall in.
+  const drawnGroups = groups.reduce<{ left: number; groups: typeof groups }>(
+    ({ left, groups: before }, group) =>
+      left <= 0
+        ? { left, groups: before }
+        : {
+            left: left - group.works.length,
+            groups: [...before, { ...group, works: group.works.slice(0, left) }],
+          },
+    { left: drawn, groups: [] },
+  ).groups;
 
   const playFrom = useCallback(
     (work: LibraryWork, movement: Movement) => {
@@ -112,7 +140,7 @@ export function LibraryScreen() {
     // overflow-x-clip, not overflow-hidden: it contains the gradient bleed without becoming a
     // scroll container, so the sticky headings still stick.
     <main className="relative z-[1] mx-auto max-w-[1280px] overflow-x-clip px-6 pb-[180px] max-[900px]:px-4 max-[900px]:pb-[132px]">
-      <Masthead works={likedWorks} loading={loading || matching} refreshing={refreshing} />
+      <Masthead works={likedWorks} complete={complete} refreshing={refreshing} />
 
       <Toolbar
         sort={sort}
@@ -121,7 +149,9 @@ export function LibraryScreen() {
         disabled={likedWorks.length === 0}
       />
 
-      {groups.length > 1 && <GroupIndex groups={groups} />}
+      {groups.length > 1 && (
+        <GroupIndex groups={groups} onJump={() => flushSync(() => setDrawn(likedWorks.length))} />
+      )}
 
       {error && (
         <p className="py-10 font-display text-[15px] text-accent italic">
@@ -140,7 +170,7 @@ export function LibraryScreen() {
 
       {!error && !matchFailure && likedWorks.length === 0 && (
         <p className="py-16 font-display text-[15px] text-muted italic">
-          {loading || matching
+          {!complete
             ? 'Reading your liked songs…'
             : query.trim()
               ? `Nothing in your library matches “${query.trim()}”.`
@@ -148,7 +178,7 @@ export function LibraryScreen() {
         </p>
       )}
 
-      {groups.map((group) => (
+      {drawnGroups.map((group) => (
         <section
           key={group.key ?? 'all'}
           id={group.key ? `g-${slug(group.key)}` : undefined}
@@ -161,7 +191,7 @@ export function LibraryScreen() {
               </span>
               <span className="h-px flex-1 self-center bg-rule" />
               <span className="font-meta text-[9.5px] tracking-[0.18em] whitespace-nowrap text-muted uppercase">
-                {group.works.length} work{group.works.length !== 1 ? 's' : ''}
+                {group.count} work{group.count !== 1 ? 's' : ''}
               </span>
             </div>
           )}
@@ -182,12 +212,40 @@ export function LibraryScreen() {
         </section>
       ))}
 
-      <ComposerStrip works={likedWorks} onPick={setQuery} />
-      {/* Until the works resolve every track looks unmatched; don't claim the library is
-          unidentifiable meanwhile. */}
-      {!loading && !matching && <GapStrip tracks={gapTracks} />}
+      {drawn < likedWorks.length && <DrawMore key={drawn} onNear={drawMore} />}
+
+      {/* Half a library's composers and gaps would pass for the whole's. */}
+      {complete ? (
+        <>
+          <ComposerStrip works={likedWorks} onPick={setQuery} />
+          <GapStrip tracks={gapTracks} />
+        </>
+      ) : (
+        likedWorks.length > 0 &&
+        !error &&
+        !matchFailure && (
+          <p className="py-10 font-display text-[15px] text-muted italic">
+            Reading the rest of your liked songs…
+          </p>
+        )
+      )}
     </main>
   );
+}
+
+function DrawMore({ onNear }: { onNear: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) onNear();
+      },
+      { rootMargin: DRAW_AHEAD },
+    );
+    observer.observe(ref.current!);
+    return () => observer.disconnect();
+  }, [onNear]);
+  return <div ref={ref} aria-hidden />;
 }
 
 function holds(work: LibraryWork, trackId: string | null): boolean {
@@ -200,11 +258,11 @@ function slug(key: string): string {
 
 function Masthead({
   works,
-  loading,
+  complete,
   refreshing,
 }: {
   works: LibraryWork[];
-  loading: boolean;
+  complete: boolean;
   refreshing: boolean;
 }) {
   const likedCount = works.reduce((a, w) => a + w.movements.filter((m) => m.liked).length, 0);
@@ -224,7 +282,7 @@ function Masthead({
         </span>
       </div>
       <div className="flex min-w-0 flex-wrap items-baseline gap-2 font-display text-[15px] text-muted italic">
-        {loading && works.length === 0 ? (
+        {!complete ? (
           <span>gathering…</span>
         ) : (
           <>
@@ -241,7 +299,7 @@ function Masthead({
             {refreshing && (
               <>
                 <span className="text-rule">·</span>
-                <span className="whitespace-nowrap">re-reading Spotify…</span>
+                <span className="whitespace-nowrap">updating…</span>
               </>
             )}
           </>
@@ -307,16 +365,24 @@ function Toolbar({
   );
 }
 
-function GroupIndex({ groups }: { groups: { key: string | null; works: LibraryWork[] }[] }) {
+function GroupIndex({
+  groups,
+  onJump,
+}: {
+  groups: { key: string | null; works: LibraryWork[] }[];
+  /** Draws every group, so there is one to jump to. */
+  onJump: () => void;
+}) {
   const jump = (key: string) => {
-    const el = document.getElementById(`g-${slug(key)}`);
-    if (!el) return;
-    const nav = document.querySelector('.sticky');
-    const top =
-      el.getBoundingClientRect().top +
-      window.scrollY -
-      ((nav instanceof HTMLElement ? nav.offsetHeight : 0) + 12);
-    window.scrollTo({ top, behavior: 'smooth' });
+    onJump();
+    // Straight there: gliding past undrawn cards draws them, which moves the group further away.
+    // Arriving draws the few just above it over the next frames, so keep landing through those.
+    const group = document.getElementById(`g-${slug(key)}`);
+    const land = (framesLeft: number) => {
+      group?.scrollIntoView();
+      if (framesLeft > 0) requestAnimationFrame(() => land(framesLeft - 1));
+    };
+    land(10);
   };
 
   return (

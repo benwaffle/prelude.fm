@@ -1,6 +1,7 @@
 import { eq, is, sql, SQL } from 'drizzle-orm';
 import { db, type DatabaseExecutor } from './db';
 import { jsonList } from './db/chunked';
+import { packed } from './db/packed';
 import { spotifyAlbum, spotifyTrack, trackArtists } from './db/schema';
 import type { FilmScoreTrack } from './film-scores';
 
@@ -15,19 +16,25 @@ export async function filmScoreInputs(
 ): Promise<(spotifyTrackId: string) => FilmScoreTrackInput> {
   const ids = is(spotifyTrackIds, SQL) ? spotifyTrackIds : jsonList(spotifyTrackIds);
   const [albumRows, artistRows] = await Promise.all([
-    database
-      .select({
-        spotifyTrackId: spotifyTrack.spotifyId,
-        spotifyAlbumId: spotifyAlbum.spotifyId,
-        title: spotifyAlbum.title,
-      })
-      .from(spotifyTrack)
-      .innerJoin(spotifyAlbum, eq(spotifyAlbum.spotifyId, spotifyTrack.spotifyAlbumId))
-      .where(sql`${spotifyTrack.spotifyId} in (${ids})`),
-    database
-      .select()
-      .from(trackArtists)
-      .where(sql`${trackArtists.spotifyTrackId} in (${ids})`),
+    packed(
+      database
+        .select({
+          spotifyTrackId: spotifyTrack.spotifyId,
+          spotifyAlbumId: spotifyAlbum.spotifyId,
+          title: spotifyAlbum.title,
+        })
+        .from(spotifyTrack)
+        .innerJoin(spotifyAlbum, eq(spotifyAlbum.spotifyId, spotifyTrack.spotifyAlbumId))
+        .where(sql`${spotifyTrack.spotifyId} in (${ids})`),
+      database,
+    ),
+    packed(
+      database
+        .select()
+        .from(trackArtists)
+        .where(sql`${trackArtists.spotifyTrackId} in (${ids})`),
+      database,
+    ),
   ]);
   const albumByTrack = new Map(
     albumRows.map((row) => [

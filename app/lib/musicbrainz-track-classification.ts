@@ -1,7 +1,8 @@
 import { and, eq, notLike, sql, type SQLWrapper } from 'drizzle-orm';
 import { db, type DatabaseExecutor } from './db';
 import { jsonList } from './db/chunked';
-import { heldWorkLinks } from './db/held-work-links';
+import { packed } from './db/packed';
+import { heldWorkLinks, type HeldWorkLink } from './db/held-work-links';
 import {
   mbArtist,
   mbRecordingIsrc,
@@ -30,10 +31,46 @@ export async function classifyTracks(
 ): Promise<TrackClassification[]> {
   const requested = Array.from(new Set(spotifyTrackIds));
   if (requested.length === 0) return [];
+  const { workMbids, classify } = await readClassificationInputs(requested, options, database);
+  const works = await readWorkNeighbourhood(workMbids, database);
+  const [catalogueRows, catalogedComposers] = await Promise.all([
+    database
+      .selectDistinct({ workMbid: mbWorkCatalogue.workMbid })
+      .from(mbWorkCatalogue)
+      .where(sql`${mbWorkCatalogue.workMbid} in (${jsonList(works.map((work) => work.mbid))})`),
+    catalogedComposerMbids(
+      works.flatMap((work) => (work.composerMbid ? [work.composerMbid] : [])),
+      database,
+    ),
+  ]);
+  return classify({
+    works,
+    catalogedWorkMbids: new Set(catalogueRows.map((row) => row.workMbid)),
+    catalogedComposers,
+  });
+}
+
+/** What MusicBrainz says of the works in `workMbids` and those above them; more does no harm. */
+type WorkEvidence = {
+  works: (ClassicalEvidenceWork & { composerMbid: string | null })[];
+  catalogedWorkMbids: Set<string>;
+  catalogedComposers: Set<string>;
+};
+
+/** Everything the rule reads by track, for a caller that reads the works itself. */
+export async function readClassificationInputs(
+  requested: string[],
+  options: { preferStored: boolean },
+  database: DatabaseExecutor,
+): Promise<{
+  links: HeldWorkLink[];
+  workMbids: string[];
+  classify: (evidence: WorkEvidence) => TrackClassification[];
+}> {
   const inRequested = (column: SQLWrapper) => sql`${column} in (${jsonList(requested)})`;
 
   const [links, candidateRows, filmScoreInputOf, queueRows, storedRows] = await Promise.all([
-    heldWorkLinks({ tracks: requested }, database),
+    packed(heldWorkLinks({ tracks: requested }, database), database),
     // An ISRC that names recordings we couldn't anchor (usually two) is still MusicBrainz evidence;
     // without it the contradiction would never be reported.
     database
@@ -49,15 +86,21 @@ export async function classifyTracks(
       )
       .orderBy(mbRecordingIsrc.recordingMbid, mbRecordingWork.workMbid),
     filmScoreInputs(requested, database),
-    database
-      .select({ spotifyTrackId: matchQueue.spotifyId, status: matchQueue.status })
-      .from(matchQueue)
-      .where(inRequested(matchQueue.spotifyId)),
+    packed(
+      database
+        .select({ spotifyTrackId: matchQueue.spotifyId, status: matchQueue.status })
+        .from(matchQueue)
+        .where(inRequested(matchQueue.spotifyId)),
+      database,
+    ),
     options.preferStored
-      ? database
-          .select()
-          .from(trackClassification)
-          .where(inRequested(trackClassification.spotifyTrackId))
+      ? packed(
+          database
+            .select()
+            .from(trackClassification)
+            .where(inRequested(trackClassification.spotifyTrackId)),
+          database,
+        )
       : [],
   ]);
 
@@ -77,57 +120,52 @@ export async function classifyTracks(
   const workMbidsOf = (spotifyTrackId: string) =>
     candidateWorks.get(spotifyTrackId) ?? linkedWorks.get(spotifyTrackId) ?? [];
 
-  const works = await readWorkNeighbourhood(requested.flatMap(workMbidsOf), database);
-  const [catalogueRows, catalogedComposers] = await Promise.all([
-    database
-      .selectDistinct({ workMbid: mbWorkCatalogue.workMbid })
-      .from(mbWorkCatalogue)
-      .where(sql`${mbWorkCatalogue.workMbid} in (${jsonList(works.map((work) => work.mbid))})`),
-    catalogedComposerMbids(
-      works.flatMap((work) => (work.composerMbid ? [work.composerMbid] : [])),
-      database,
-    ),
-  ]);
-  const workByMbid = new Map(works.map((work) => [work.mbid, work]));
-  const catalogedWorkMbids = new Set(catalogueRows.map((row) => row.workMbid));
   const queueStatusByTrack = new Map(queueRows.map((row) => [row.spotifyTrackId, row.status]));
   const storedByTrack = new Map(storedRows.map((row) => [row.spotifyTrackId, row]));
 
-  return requested.map((spotifyTrackId): TrackClassification => {
-    const workMbids = workMbidsOf(spotifyTrackId);
-    const inputs = filmScoreInputOf(spotifyTrackId);
-    const filmScore = filmScoreReason({ workMbids, ...inputs }, workByMbid, catalogedWorkMbids);
-    if (filmScore) {
-      return { spotifyTrackId, state: 'not_classical', provenance: 'manual', reason: filmScore };
-    }
-    const stored = storedByTrack.get(spotifyTrackId);
-    const decided: TrackClassification = stored
-      ? {
-          spotifyTrackId,
-          state: stored.state,
-          provenance: stored.provenance,
-          reason: stored.reason,
-        }
-      : classify(
-          spotifyTrackId,
-          workMbids,
-          workByMbid,
-          catalogedWorkMbids,
-          catalogedComposers,
-          queueStatusByTrack.get(spotifyTrackId) ?? null,
-        );
-    const composer = listedComposerOf(inputs.spotifyArtistIds);
-    if (!composer) return decided;
-    return decided.state === 'classical'
-      ? { ...decided, listedComposer: composer }
-      : {
-          spotifyTrackId,
-          state: 'classical',
-          provenance: 'manual',
-          reason: classicalComposerReason(composer),
-          listedComposer: composer,
-        };
-  });
+  const decide = ({
+    works,
+    catalogedWorkMbids,
+    catalogedComposers,
+  }: WorkEvidence): TrackClassification[] => {
+    const workByMbid = new Map(works.map((work) => [work.mbid, work]));
+    return requested.map((spotifyTrackId): TrackClassification => {
+      const workMbids = workMbidsOf(spotifyTrackId);
+      const inputs = filmScoreInputOf(spotifyTrackId);
+      const filmScore = filmScoreReason({ workMbids, ...inputs }, workByMbid, catalogedWorkMbids);
+      if (filmScore) {
+        return { spotifyTrackId, state: 'not_classical', provenance: 'manual', reason: filmScore };
+      }
+      const stored = storedByTrack.get(spotifyTrackId);
+      const decided: TrackClassification = stored
+        ? {
+            spotifyTrackId,
+            state: stored.state,
+            provenance: stored.provenance,
+            reason: stored.reason,
+          }
+        : classify(
+            spotifyTrackId,
+            workMbids,
+            workByMbid,
+            catalogedWorkMbids,
+            catalogedComposers,
+            queueStatusByTrack.get(spotifyTrackId) ?? null,
+          );
+      const composer = listedComposerOf(inputs.spotifyArtistIds);
+      if (!composer) return decided;
+      return decided.state === 'classical'
+        ? { ...decided, listedComposer: composer }
+        : {
+            spotifyTrackId,
+            state: 'classical',
+            provenance: 'manual',
+            reason: classicalComposerReason(composer),
+            listedComposer: composer,
+          };
+    });
+  };
+  return { links, workMbids: requested.flatMap(workMbidsOf), classify: decide };
 }
 
 /** Special-purpose artists such as [traditional] never are. */

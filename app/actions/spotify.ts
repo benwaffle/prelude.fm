@@ -8,34 +8,6 @@ import { after } from 'next/server';
 import { inArray } from 'drizzle-orm';
 import { enqueueAlbumsForTracks } from '@/lib/match-queue-processor';
 
-/** Better Auth hands back the stored token until it has seconds left, so callers need its expiry. */
-export async function getSpotifyToken(): Promise<{ accessToken: string; expiresAt: number }> {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
-
-  if (!session) {
-    throw new Error('Unauthorized');
-  }
-
-  const tokenResponse = await auth.api.getAccessToken({
-    body: {
-      providerId: 'spotify',
-      userId: session.user.id,
-    },
-    headers: await headers(),
-  });
-
-  if (!tokenResponse?.accessToken || !tokenResponse.accessTokenExpiresAt) {
-    throw new Error('No Spotify access token');
-  }
-
-  return {
-    accessToken: tokenResponse.accessToken,
-    expiresAt: new Date(tokenResponse.accessTokenExpiresAt).getTime(),
-  };
-}
-
 export async function submitToMatchQueue(trackIds: string[]): Promise<{
   submitted: number;
   expanded: number;

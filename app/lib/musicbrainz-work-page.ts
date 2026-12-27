@@ -13,24 +13,16 @@ import {
 export async function getMusicBrainzWorkDetail(
   workMbid: string,
   recordingMbid: string | null,
-  likedTrackIds: string[] = [],
 ): Promise<WorkDetail | null> {
-  const liked = new Set(likedTrackIds);
-  // The card names its composer by the same rule `readWorkLineage` reads, so both can be read in
-  // parallel.
-  const lineage = readWorkLineage(workMbid);
-  const [forThisWork, moreByComposer, { imslpUrl }] = await Promise.all([
+  const [forThisWork, { imslpUrl }] = await Promise.all([
     findProviderTracksForWork(workMbid).then(async (trackIds) =>
       trackIds.length === 0
         ? []
         : (
-            await readLibraryCards(await withUnlinkedAlbumMates(trackIds, workMbid), liked)
+            await readLibraryCards(await withUnlinkedAlbumMates(trackIds, workMbid), new Set())
           ).works.filter((card) => card.workId === workMbid),
     ),
-    lineage.then(({ composerMbid }) =>
-      composerMbid ? worksByComposer(composerMbid, workMbid, liked) : [],
-    ),
-    lineage,
+    readWorkLineage(workMbid),
   ]);
   if (forThisWork.length === 0) return null;
 
@@ -45,20 +37,23 @@ export async function getMusicBrainzWorkDetail(
   return {
     work: chosen,
     others: forThisWork.filter((card) => card.id !== chosen.id).map(recordingRowOf),
-    // A composer the cache has no artist for is not on the card either.
-    moreByComposer: chosen.composerId ? moreByComposer : [],
     imslpUrl,
   };
+}
+
+/** Read apart from the work itself: a prolific composer's works take far longer. */
+export async function getMoreByComposer(workMbid: string): Promise<WorkSummary[]> {
+  const { composerMbid } = await readWorkLineage(workMbid);
+  return composerMbid ? worksByComposer(composerMbid, workMbid) : [];
 }
 
 async function worksByComposer(
   composerMbid: string,
   excludeWorkMbid: string,
-  liked: Set<string>,
 ): Promise<WorkSummary[]> {
   const trackIds = await findProviderTracksForComposer(composerMbid, excludeWorkMbid);
   if (trackIds.length === 0) return [];
-  const { works } = await readLibraryCards(trackIds, liked);
+  const { works } = await readLibraryCards(trackIds, new Set());
   // The fullest holding of each work, so the list is one row per work.
   const fullest = new Map<string, (typeof works)[number]>();
   const tracksByWork = new Map<string, Set<string>>();

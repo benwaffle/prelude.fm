@@ -1,89 +1,77 @@
-import type { SavedTrack } from '@spotify/web-api-ts-sdk';
+import type { LikedTrack } from './liked-library';
 
-const DB_VERSION = 2;
-const STORE_NAME = 'likedSongs';
-const META_STORE = 'metadata';
-const CACHE_TTL = 60 * 60 * 1000;
+// The liked songs and the library last built from them, kept on the reader's own device so the
+// next visit opens with them.
 
-export function likedSongsDatabaseName(userId: string) {
-  return `SpotifyCache:${userId}`;
+const DB_VERSION = 3;
+const STORE = 'kept';
+
+interface Kept {
+  liked: LikedTrack[];
+  /** /api/library's answer. */
+  library: { shape: number; text: string };
 }
 
-export interface CachedLikedSongs {
-  tracks: SavedTrack[];
-  isStale: boolean;
-}
+// Raise this when what /api/library answers changes shape: a kept copy of the old one is ignored.
+const LIBRARY_SHAPE = 1;
 
 function openDB(userId: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open(likedSongsDatabaseName(userId), DB_VERSION);
+    const request = indexedDB.open(`SpotifyCache:${userId}`, DB_VERSION);
     request.onerror = () => reject(request.error);
+    // Another tab still holds the old version open.
+    request.onblocked = () => reject(new Error('the kept library is in use by another tab'));
     request.onsuccess = () => resolve(request.result);
-    request.onupgradeneeded = (event) => {
-      const db = (event.target as IDBOpenDBRequest).result;
-
-      if (db.objectStoreNames.contains(STORE_NAME)) {
-        db.deleteObjectStore(STORE_NAME);
-      }
-      db.createObjectStore(STORE_NAME, { keyPath: 'track.id' });
-
-      if (!db.objectStoreNames.contains(META_STORE)) {
-        db.createObjectStore(META_STORE);
-      }
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      for (const name of Array.from(db.objectStoreNames)) db.deleteObjectStore(name);
+      db.createObjectStore(STORE);
     };
   });
 }
 
-export async function getCachedLikedSongs(userId: string): Promise<CachedLikedSongs | null> {
+async function withStore<T>(
+  userId: string,
+  mode: IDBTransactionMode,
+  run: (store: IDBObjectStore) => IDBRequest<T>,
+): Promise<T> {
+  const db = await openDB(userId);
   try {
-    const db = await openDB(userId);
-
-    const metaTx = db.transaction(META_STORE, 'readonly');
-    const metaStore = metaTx.objectStore(META_STORE);
-    const metaRequest = metaStore.get('lastFetch');
-
-    const metadata = await new Promise<{ timestamp: number; total: number } | null>((resolve) => {
-      metaRequest.onsuccess = () => resolve(metaRequest.result);
-      metaRequest.onerror = () => resolve(null);
-    });
-
-    if (!metadata) {
-      return null;
-    }
-
-    const tx = db.transaction(STORE_NAME, 'readonly');
-    const store = tx.objectStore(STORE_NAME);
-    const request = store.getAll();
-
-    const tracks = await new Promise<SavedTrack[] | null>((resolve) => {
+    return await new Promise((resolve, reject) => {
+      const request = run(db.transaction(STORE, mode).objectStore(STORE));
       request.onsuccess = () => resolve(request.result);
-      request.onerror = () => resolve(null);
+      request.onerror = () => reject(request.error);
     });
+  } finally {
+    db.close();
+  }
+}
 
-    if (!tracks) return null;
-
-    return {
-      tracks,
-      isStale: Date.now() - metadata.timestamp >= CACHE_TTL,
-    };
-  } catch {
+// Losing the kept copy only costs time, so a failure is logged and the network answers instead.
+async function read<K extends keyof Kept>(userId: string, key: K): Promise<Kept[K] | null> {
+  try {
+    return (await withStore(userId, 'readonly', (store) => store.get(key))) ?? null;
+  } catch (error) {
+    console.error(`Failed to read the kept ${key}:`, error);
     return null;
   }
 }
 
-export async function setCachedLikedSongs(userId: string, tracks: SavedTrack[]): Promise<void> {
+async function keep<K extends keyof Kept>(userId: string, key: K, value: Kept[K]): Promise<void> {
   try {
-    const db = await openDB(userId);
-    const tx = db.transaction([STORE_NAME, META_STORE], 'readwrite');
-    const store = tx.objectStore(STORE_NAME);
-    const metaStore = tx.objectStore(META_STORE);
-
-    store.clear();
-    for (const track of tracks) {
-      store.put(track);
-    }
-    metaStore.put({ timestamp: Date.now(), total: tracks.length }, 'lastFetch');
-  } catch (e) {
-    console.error('Failed to cache liked songs:', e);
+    await withStore(userId, 'readwrite', (store) => store.put(value, key));
+  } catch (error) {
+    console.error(`Failed to keep the ${key}:`, error);
   }
 }
+
+export const readKeptLikedSongs = (userId: string) => read(userId, 'liked');
+export const keepLikedSongs = (userId: string, tracks: LikedTrack[]) =>
+  keep(userId, 'liked', tracks);
+
+export async function readKeptLibrary(userId: string): Promise<string | null> {
+  const kept = await read(userId, 'library');
+  return kept?.shape === LIBRARY_SHAPE ? kept.text : null;
+}
+export const keepLibrary = (userId: string, text: string) =>
+  keep(userId, 'library', { shape: LIBRARY_SHAPE, text });

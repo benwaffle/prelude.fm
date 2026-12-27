@@ -1,6 +1,7 @@
 import { and, getTableColumns, is, sql, SQL, type SQLWrapper } from 'drizzle-orm';
 import { db, type DatabaseExecutor } from './index';
 import { jsonList } from './chunked';
+import { packed } from './packed';
 import { mbWork, mbWorkCatalogue, ownWork, ownWorkCatalogue } from './schema';
 
 // A work is a MusicBrainz work or one of ours MusicBrainz lacks (`own_work`), and either id may
@@ -65,18 +66,22 @@ export async function readWorkNeighbourhood(
 ): Promise<WorkTreeRow[]> {
   if (!is(seedMbids, SQL) && [...seedMbids].length === 0) return [];
   const lineage = lineageOf(idList(seedMbids));
-  const tree = subtreeOf(sql`select mbid from ${lineage}`);
-  return selectWorks(
-    (id, parent) =>
-      wholeTrees ? sql`${id} in ${tree}` : sql`${id} in ${lineage} or ${parent} in ${lineage}`,
+  const walked = wholeTrees ? subtreeOf(sql`select mbid from ${lineage}`) : lineage;
+  const inWalked = (id: SQLWrapper) => sql`${id} in (select mbid from walked)`;
+  return packed(
+    selectWorks(
+      (id, parent) => (wholeTrees ? inWalked(id) : sql`${inWalked(id)} or ${inWalked(parent)}`),
+      database,
+    ),
     database,
+    sql`walked(mbid) as materialized ${walked}`,
   );
 }
 
 /** Catalogue numbers of either kind of work. Ours name no MusicBrainz series: theirs is ''. */
 export function readWorkCatalogue(workIds: WorkIds, database: DatabaseExecutor = db) {
   const ids = idList(workIds);
-  return database
+  const catalogue = database
     .select(getTableColumns(mbWorkCatalogue))
     .from(mbWorkCatalogue)
     .where(sql`${mbWorkCatalogue.workMbid} in (${ids})`)
@@ -93,4 +98,5 @@ export function readWorkCatalogue(workIds: WorkIds, database: DatabaseExecutor =
         .from(ownWorkCatalogue)
         .where(sql`${ownWorkCatalogue.workId} in (${ids})`),
     );
+  return packed(catalogue, database);
 }
