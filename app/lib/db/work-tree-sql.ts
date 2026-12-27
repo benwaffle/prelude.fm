@@ -45,6 +45,7 @@ export function selectWorks(
           parentMbid: ownWork.parentId,
           orderingKey: ownWork.orderingKey,
           composerMbid: ownWork.composerMbid,
+          traditional: sql<boolean>`0`,
           imslpUrl: sql<string | null>`null`,
           detail: sql<'stub' | 'full'>`'full'`,
           fetchedAt: ownWork.createdAt,

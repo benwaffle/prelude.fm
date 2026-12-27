@@ -20,6 +20,7 @@ import {
 import { indexWorks, workAttributes } from '@/lib/musicbrainz-display-work';
 import { readLibraryCards } from '@/lib/musicbrainz-library-cards';
 import { recordingRowOf } from '@/lib/musicbrainz-library-view';
+import { creditedAs } from '@/lib/prelude';
 import { ancestry } from '@/lib/musicbrainz-work-tree';
 import { findProviderTracksForWork } from '@/lib/musicbrainz-work-queries';
 import type {
@@ -97,10 +98,11 @@ export async function getMusicBrainzCatalogWorkHeader(
 
   const lineage = ancestry(workMbid, byMbid);
   const references = await readWorkCatalogue(lineage.map((node) => node.mbid));
-  const { references: nearest, composerMbid } = workAttributes(
-    lineage,
-    indexWorks(neighbourhood, references),
-  );
+  const {
+    references: nearest,
+    composerMbid,
+    traditional,
+  } = workAttributes(lineage, indexWorks(neighbourhood, references));
   const [composerRow] = composerMbid
     ? await db
         .select({ name: mbArtist.name })
@@ -115,7 +117,7 @@ export async function getMusicBrainzCatalogWorkHeader(
     catalog: nearest[0] ? `${nearest[0].system} ${nearest[0].number}` : null,
     year: null,
     genre: work.type,
-    composerName: composerRow?.name ?? null,
+    composerName: composerRow ? creditedAs(composerRow.name, traditional) : null,
     movementCount: neighbourhood.filter((node) => node.parentMbid === workMbid).length,
   };
 }
@@ -177,7 +179,7 @@ export async function searchMusicBrainzWorks(
       title: work.title,
       nickname: null,
       composerId: work.composerMbid ?? '',
-      composerName: work.composerMbid ? (composerNames.get(work.composerMbid) ?? '') : '',
+      composerName: creditedAs(composerNames.get(work.composerMbid ?? '') ?? '', work.traditional),
       matchedOn: work.reference ? `${work.reference.system} ${work.reference.number}` : null,
       references: work.reference ? (referencesByWork.get(work.reference.workMbid) ?? []) : [],
       recordingCount: work.recordingCount,

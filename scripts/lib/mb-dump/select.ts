@@ -9,7 +9,14 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { isPerformingRole } from '@/lib/musicbrainz-credits';
 import { normalizeIsrc } from '@/lib/isrc';
-import { cataloguesOf, composerOf, imslpUrlOf, originalOf, parentPartOf } from '@/lib/musicbrainz';
+import {
+  cataloguesOf,
+  composerOf,
+  traditionalArrangersOf,
+  imslpUrlOf,
+  originalOf,
+  parentPartOf,
+} from '@/lib/musicbrainz';
 import { splitCatalogueReference } from '@/lib/musicbrainz-catalogue';
 import type { MbRelation, MbWork } from '@/lib/musicbrainz-source';
 import CLASSICAL_COMPOSERS from '@/lib/classical-composers.json';
@@ -183,7 +190,7 @@ export async function selectClassical(options: SelectOptions) {
   for await (const row of rawRows(dir, 'l_artist_work')) {
     const link = Number(row[1]);
     const type = linkTypes.get(linkType.get(link))?.name;
-    if (type !== 'composer' && type !== 'arranger') continue;
+    if (type !== 'composer' && !type?.endsWith('arranger')) continue;
     push(artistWork, Number(row[3]), {
       artist: Number(row[2]),
       type,
@@ -218,6 +225,7 @@ export async function selectClassical(options: SelectOptions) {
   // MbWork as the web service would return it, with internal ids for artists and works: the
   // derivation functions only compare ids. URL resources are filled in after the url pass.
   const workUrls = new Map<number, string>();
+  let traditional: number | null = null;
   const asMbWork = (id: number): MbWork => {
     const work = works.get(id)!;
     const relations: MbRelation[] = [];
@@ -225,7 +233,7 @@ export async function selectClassical(options: SelectOptions) {
       relations.push({
         type: rel.type,
         direction: 'backward',
-        artist: { id: String(rel.artist), name: '' },
+        artist: { id: String(rel.artist), name: rel.artist === traditional ? '[traditional]' : '' },
         attributes: rel.attributes,
       });
     }
@@ -296,6 +304,7 @@ export async function selectClassical(options: SelectOptions) {
   const placeholders = new Set<number>();
   for await (const row of rawRows(dir, 'artist')) {
     if (row[2].startsWith('[')) placeholders.add(Number(row[0]));
+    if (row[2] === '[traditional]') traditional = Number(row[0]);
   }
   // The composer of the nearest work up the tree that names one: parts often carry none.
   const ownerOf = (id: number): number | null => {
@@ -322,11 +331,14 @@ export async function selectClassical(options: SelectOptions) {
       seriesOwners.set(series, owners);
     }
   }
+  const mainOwner = new Map<number, number>();
   const dropped: string[] = [];
   for (const [series, size] of seriesSizes) {
     const main = [...(seriesOwners.get(series) ?? [])].find(([, count]) => count * 2 > size)?.[0];
-    if (main !== undefined && !placeholders.has(main)) composers.add(main);
-    else {
+    if (main !== undefined && !placeholders.has(main)) {
+      composers.add(main);
+      mainOwner.set(series, main);
+    } else {
       dropped.push(`${catalogueSeries.get(series)!.name} (${size})`);
       catalogueSeries.delete(series);
     }
@@ -340,10 +352,25 @@ export async function selectClassical(options: SelectOptions) {
   log(`${time()} ${dropped.length} catalogues of no one composer: ${dropped.join(', ')}`);
   log(`${time()} ${composers.size} classical composers (${listedComposers} from our list)`);
 
+  // A folk tune in an arranger's own catalogue, or in a set that is, is filed under the arranger.
+  const catalogueArrangerOf = (id: number): number | null => {
+    const arrangers = traditionalArrangersOf(asMbWork(id)).map(Number);
+    if (arrangers.length === 0) return null;
+    const seen = new Set<number>();
+    for (let work: number | undefined = id; work !== undefined && !seen.has(work); ) {
+      seen.add(work);
+      const owners = (seriesOf.get(work) ?? []).map(({ series }) => mainOwner.get(series));
+      const arranger = arrangers.find((each) => owners.includes(each));
+      if (arranger !== undefined) return arranger;
+      work = parentsOf.get(work)?.[0]?.parent;
+    }
+    return null;
+  };
+
   // Their works with every part, short of a part someone else wrote.
   const classicalWorks = new Set<number>();
   for (const work of artistWork.keys()) {
-    const composer = composerIdOf(work);
+    const composer = catalogueArrangerOf(work) ?? composerIdOf(work);
     if (composer !== null && composers.has(composer)) classicalWorks.add(work);
   }
   const pending = [...classicalWorks];
@@ -524,8 +551,8 @@ export async function selectClassical(options: SelectOptions) {
   await transaction(async () => {
     const stage = insert('insert into s_work values (?, ?)');
     const work = insert(
-      `insert into mb_work (mbid, title, type, parent_mbid, ordering_key, composer_mbid, imslp_url,
-        detail, fetched_at) values (?, ?, ?, ?, ?, ?, ?, 'full', ?)`,
+      `insert into mb_work (mbid, title, type, parent_mbid, ordering_key, composer_mbid, traditional,
+        imslp_url, detail, fetched_at) values (?, ?, ?, ?, ?, ?, ?, ?, 'full', ?)`,
     );
     const catalogue = insert(
       `insert or ignore into mb_work_catalogue (work_mbid, series_mbid, system, number,
@@ -539,10 +566,11 @@ export async function selectClassical(options: SelectOptions) {
       const data = works.get(id)!;
       const mbWork = asMbWork(id);
       const parent = parentPartOf(mbWork);
-      const composer = composerOf(mbWork);
-      if (composer) {
-        composerOfWork.set(id, Number(composer.id));
-        artists.add(Number(composer.id));
+      const arranger = catalogueArrangerOf(id);
+      const composer = arranger ?? composerIdOf(id);
+      if (composer !== null) {
+        composerOfWork.set(id, composer);
+        artists.add(composer);
       }
       stage.run(id, data.gid);
       work.run(
@@ -552,6 +580,7 @@ export async function selectClassical(options: SelectOptions) {
         parent ? workGid(Number(parent.id)) : null,
         parent?.orderingKey ?? null,
         null, // composer MBID, filled from s_artist below
+        Number(arranger !== null),
         imslpUrlOf(mbWork),
         fetchedAt,
       );

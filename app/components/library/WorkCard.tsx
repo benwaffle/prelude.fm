@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { memo, useState, type ReactNode } from 'react';
 import { Icon } from '../Icon';
-import { workHref, type LibraryWork, type Movement } from '@/lib/prelude';
+import { creditedAs, workHref, type LibraryWork, type Movement } from '@/lib/prelude';
 import { AddToQueueButton } from '../queue/AddToQueueButton';
 import { CoverArt, WorkPlate } from '../work/CoverArt';
 import { MovementList } from '../work/MovementList';
@@ -91,7 +91,9 @@ export const WorkCard = memo(function WorkCard({
               href="/catalog"
               className="border-b border-transparent font-display text-[15px] font-bold no-underline transition-colors duration-150 hover:border-muted"
             >
-              {work.composer ?? <Missing>composer</Missing>}
+              {(work.composer && creditedAs(work.composer, work.traditional)) ?? (
+                <Missing>composer</Missing>
+              )}
             </Link>
             {work.years && <span className="font-meta text-[10px] text-muted">{work.years}</span>}
           </div>

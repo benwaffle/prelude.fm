@@ -494,6 +494,18 @@ export function composerOf(work: MbWork): { id: string; name: string } | null {
   return (main ?? credits[0])?.artist ?? null;
 }
 
+const ARRANGER_TYPES = ['arranger', 'instrument arranger', 'vocal arranger'];
+
+// MusicBrainz credits a folk tune to a placeholder, `[traditional]`. When an arranger's own catalogue
+// numbers the setting (Sibelius's JS 10), it is filed under the arranger and marked traditional. This
+// gives the candidates; the caller knows whose catalogue it is.
+export function traditionalArrangersOf(work: MbWork): string[] {
+  if (composerOf(work)?.name !== '[traditional]') return [];
+  return (work.relations ?? []).flatMap((relation) =>
+    ARRANGER_TYPES.includes(relation.type) && relation.artist ? [relation.artist.id] : [],
+  );
+}
+
 // Only Catalogue-type series: Bach's orchestral suites sit in a "Work series" numbered 1-4, which
 // is not a catalogue number.
 export function cataloguesOf(work: MbWork): { seriesId: string; system: string; number: string }[] {

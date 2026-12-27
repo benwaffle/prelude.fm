@@ -33,6 +33,7 @@ export type ShapedCatalogueWork = {
   title: string | null;
   type: string | null;
   composerMbid: string | null;
+  traditional: boolean;
   reference: CatalogueReference | null;
   /** Performances, as the library's cards count them: a sonata's four movements are one. */
   recordingCount: number;
@@ -56,6 +57,7 @@ export function shapeHeldCatalogue(
         title: resolved.display?.title ?? null,
         type: resolved.display?.type ?? null,
         composerMbid: resolved.composerMbid,
+        traditional: resolved.traditional,
         reference: resolved.references[0] ?? null,
         recordingCount: 0,
       });

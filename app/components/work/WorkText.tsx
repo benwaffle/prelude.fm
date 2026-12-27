@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { unnamedMovementNote, type LibraryWork, type Movement } from '@/lib/prelude';
+import { creditedAs, unnamedMovementNote, type LibraryWork, type Movement } from '@/lib/prelude';
 import { GAP_REASONS } from '@/lib/gap-reasons';
 import type { MusicBrainzGapCode } from '@/lib/musicbrainz-library';
 
@@ -95,14 +95,16 @@ export function WorkCredit({
   href,
   onNavigate,
 }: {
-  work: Pick<LibraryWork, 'composerFull' | 'title' | 'nickname'>;
+  work: Pick<LibraryWork, 'composerFull' | 'traditional' | 'title' | 'nickname'>;
   href?: string;
   onNavigate?: () => void;
 }) {
   const title = work.title ?? <Missing className="">title</Missing>;
   return (
     <>
-      {work.composerFull ?? <Missing className="">composer</Missing>}
+      {(work.composerFull && creditedAs(work.composerFull, work.traditional)) ?? (
+        <Missing className="">composer</Missing>
+      )}
       {' · '}
       {href ? (
         <Link

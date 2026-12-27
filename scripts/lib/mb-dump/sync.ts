@@ -37,6 +37,7 @@ const ENTITIES: EntityTable[] = [
       'parent_mbid',
       'ordering_key',
       'composer_mbid',
+      'traditional',
       'imslp_url',
       'detail',
     ],

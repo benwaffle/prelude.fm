@@ -25,6 +25,7 @@ const DUMP: Record<string, (string | number)[][]> = {
     [7, N, 0, 'lt-artist-streaming', 'artist', 'url', 'free streaming'],
     [8, N, 0, 'lt-score', 'url', 'work', 'download for free'],
     [9, N, 0, 'lt-arrangement', 'work', 'work', 'arrangement'],
+    [10, N, 0, 'lt-arranger', 'artist', 'work', 'arranger'],
   ],
   link_attribute_type: [
     [1, N, 1, 0, 'at-number', 'number'],
@@ -44,6 +45,7 @@ const DUMP: Record<string, (string | number)[][]> = {
     [17, 7, N, N, N, N, N, N, 0, N, 'f'],
     [18, 8, N, N, N, N, N, N, 0, N, 'f'],
     [19, 9, N, N, N, N, N, N, 0, N, 'f'],
+    [20, 10, N, N, N, N, N, N, 0, N, 'f'],
   ],
   link_attribute: [[15, 2, N]],
   link_attribute_text_value: [[14, 1, 'BWV 1004']],
@@ -63,15 +65,19 @@ const DUMP: Record<string, (string | number)[][]> = {
     [2, 'work-chaconne', 'Partita no. 2: V. Chaconne', N, 'for guitar'],
     [3, 'work-pop', 'A pop song', N, ''],
     [4, 'work-musical', 'A musical', N, ''],
+    [5, 'work-tune', 'A folk tune Bach set', N, ''],
   ],
   l_artist_work: [
     [1, 11, 1, 1, 0, N, 0],
     [2, 11, 3, 3, 0, N, 0],
+    [3, 11, 4, 5, 0, N, 0],
+    [4, 20, 1, 5, 0, N, 0],
   ],
   l_work_work: [
     [1, 13, 1, 2, 0, N, 5],
     [2, 13, 4, 3, 0, N, 2],
     [3, 19, 1, 2, 0, N, 0],
+    [4, 13, 1, 5, 0, N, 6],
   ],
   l_url_work: [[1, 18, 3, 1, 0, N, 0]],
   l_artist_url: [[1, 17, 2, 4, 0, N, 0]],
@@ -132,6 +138,7 @@ const DUMP: Record<string, (string | number)[][]> = {
     ],
     [2, 'artist-violinist', 'A Violinist', 'Violinist, A', 1970, N, N, N, N, N, 1],
     [3, 'artist-pop', 'A Pop Star', 'Star, A Pop', N, N, N, N, N, N, N],
+    [4, 'artist-traditional', '[traditional]', '[traditional]', N, N, N, N, N, N, N],
   ],
 };
 
@@ -178,7 +185,7 @@ test('selects catalogued composers, their works and the releases that perform th
 
   const works = local
     .prepare(
-      'select mbid, parent_mbid, ordering_key, composer_mbid, imslp_url, type from mb_work order by mbid',
+      'select mbid, parent_mbid, ordering_key, composer_mbid, imslp_url, type from mb_work where not traditional order by mbid',
     )
     .all();
   assert.deepEqual(
@@ -218,6 +225,14 @@ test('selects catalogued composers, their works and the releases that perform th
         type: null,
       },
     ],
+  );
+  assert.deepEqual(
+    local
+      .prepare('select mbid, composer_mbid from mb_work where traditional')
+      .all()
+      .map((row) => ({ ...row })),
+    [{ mbid: 'work-tune', composer_mbid: 'artist-bach' }],
+    'a folk tune in a catalogued set is filed under its arranger',
   );
   assert.deepEqual(
     local

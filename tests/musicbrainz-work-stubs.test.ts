@@ -94,3 +94,54 @@ test('a work MusicBrainz no longer returns stays a stub and moves to the back', 
   assert.equal(second.works, 1);
   assert.equal((await workRow('k545')).detail, 'full');
 });
+
+test('a folk tune is filed under the arranger whose catalogue numbers it, and no one else', async () => {
+  const credit = (type: string, id: string, name = id) => ({
+    type,
+    direction: 'backward' as const,
+    artist: { id, name },
+  });
+  const inCatalogue = (series: string, number: string) => ({
+    type: 'part of',
+    direction: 'backward' as const,
+    series: { id: series, name: 'JS', type: 'Catalogue' },
+    'attribute-values': { number },
+  });
+  const tune = (id: string, series: string | null, ...arrangers: string[]): MbWork => ({
+    id,
+    title: id,
+    relations: [
+      credit('composer', 'mb-traditional', '[traditional]'),
+      ...arrangers.map((arranger) => credit('arranger', arranger)),
+      ...(series ? [inCatalogue(series, '10')] : []),
+    ],
+  });
+  await db.insert(schema.mbArtist).values([
+    { mbid: 'sibelius', name: 'Jean Sibelius' },
+    { mbid: 'grainger', name: 'Percy Grainger' },
+  ]);
+  await db.insert(schema.mbWork).values({ mbid: 'js1', title: 'JS 1', composerMbid: 'sibelius' });
+  await db.insert(schema.mbWorkCatalogue).values({
+    workMbid: 'js1',
+    seriesMbid: 'js',
+    system: 'JS',
+    number: '1',
+    normalizedSystem: 'js',
+    normalizedNumber: '1',
+  });
+  const works = {
+    js10: tune('js10', 'js', 'grainger', 'sibelius'),
+    loose: tune('loose', null, 'sibelius'),
+    other: tune('other', 'js', 'grainger'),
+  };
+  for (const id of Object.keys(works)) await stub(id, '2026-09-21T00:00:00Z');
+  await cache.drainWorkStubs(source(works, []), 10);
+
+  const filed = async (mbid: string) => {
+    const { composerMbid, traditional } = await workRow(mbid);
+    return { composerMbid, traditional };
+  };
+  assert.deepEqual(await filed('js10'), { composerMbid: 'sibelius', traditional: true });
+  assert.deepEqual(await filed('loose'), { composerMbid: 'mb-traditional', traditional: false });
+  assert.deepEqual(await filed('other'), { composerMbid: 'mb-traditional', traditional: false });
+});

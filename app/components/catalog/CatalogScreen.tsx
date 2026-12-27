@@ -17,7 +17,7 @@ import { useServerQuery, type ServerQuery } from '@/lib/use-server-query';
 import { useNavSearch } from '../AppShell';
 import { sectionsByForm, sectionsByNumber } from '@/lib/catalogue-sections';
 import { normalizeMetadataText } from '@/lib/classical-normalization';
-import { initialsOf } from '@/lib/prelude';
+import { creditedAs, initialsOf } from '@/lib/prelude';
 import { Icon } from '../Icon';
 import { LoadFailure } from '../LoadFailure';
 import { Arrangements } from '../work/Arrangements';
@@ -195,7 +195,11 @@ export function CatalogScreen() {
           query={recordings}
           known={
             work?.title
-              ? { ...work, title: work.title, composerName: composer?.name ?? null }
+              ? {
+                  ...work,
+                  title: work.title,
+                  composerName: composer ? creditedAs(composer.name, work.traditional) : null,
+                }
               : null
           }
           likedTrackIds={likedTrackIds}
@@ -650,6 +654,7 @@ function WorkPane({
                   line={line}
                   selectedId={selectedId}
                   linkedId={linkedId}
+                  composerName={composer.name}
                   onSelect={onSelect}
                 />
               ))}
@@ -685,11 +690,13 @@ function LineRow({
   line,
   selectedId,
   linkedId,
+  composerName,
   onSelect,
 }: {
   line: CatalogLine;
   selectedId: string | null;
   linkedId: string | null;
+  composerName: string;
   onSelect: (w: CatalogWork) => void;
 }) {
   const [toggled, setToggled] = useState<boolean | null>(null);
@@ -702,6 +709,7 @@ function LineRow({
         reference={line.system ? `${line.system} ${line.number}` : line.work.catalog}
         selected={selectedId === line.work.id}
         linked={linkedId === line.work.id}
+        composerName={composerName}
         onSelect={onSelect}
       />
       {line.others.length > 0 && (
@@ -724,6 +732,7 @@ function LineRow({
               reference={work.catalog}
               selected={selectedId === work.id}
               linked={linkedId === work.id}
+              composerName={composerName}
               onSelect={onSelect}
             />
           ))}
@@ -738,12 +747,14 @@ function WorkRow({
   reference,
   selected,
   linked,
+  composerName,
   onSelect,
 }: {
   work: CatalogWork;
   reference: string | null;
   selected: boolean;
   linked: boolean;
+  composerName: string;
   onSelect: (w: CatalogWork) => void;
 }) {
   // Opened from a link, the work can be far down its chapter.
@@ -769,6 +780,11 @@ function WorkRow({
           <>
             , <span className="text-accent italic">“{w.nickname}”</span>
           </>
+        )}
+        {w.traditional && (
+          <span className="block text-[13px] text-muted italic">
+            {creditedAs(composerName, true)}
+          </span>
         )}
         {w.note && <span className="block text-[13px] text-muted italic">{w.note}</span>}
         <span className="mt-[2px] flex items-baseline gap-2 font-meta text-[9.5px] tracking-[0.1em] text-muted uppercase">

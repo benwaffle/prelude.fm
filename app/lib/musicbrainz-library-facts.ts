@@ -73,6 +73,7 @@ export type MbWorkFact = {
   parentMbid: string | null;
   orderingKey: number | null;
   composerMbid: string | null;
+  traditional?: boolean;
   detail: 'stub' | 'full';
 };
 

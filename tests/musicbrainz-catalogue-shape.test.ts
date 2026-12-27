@@ -121,6 +121,7 @@ test('a work MusicBrainz has not cached stays in the list, untitled, rather than
         title: null,
         type: null,
         composerMbid: null,
+        traditional: false,
         reference: null,
         recordingCount: 1,
       },

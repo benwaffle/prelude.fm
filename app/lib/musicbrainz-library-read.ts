@@ -290,6 +290,7 @@ export async function loadMusicBrainzLibraryFacts(
         parentMbid: row.parentMbid,
         orderingKey: row.orderingKey,
         composerMbid: row.composerMbid,
+        traditional: row.traditional,
         detail: row.detail,
       }),
     ),

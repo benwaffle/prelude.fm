@@ -63,6 +63,8 @@ export type ProjectedComposer = {
   beginYear: number | null;
   endYear: number | null;
   portrait: string | null;
+  /** Arranged this work, a folk tune, rather than composed it. */
+  arrangedTraditional: boolean;
 };
 
 export type ProjectedWorkNode = {
@@ -623,6 +625,7 @@ function projectRecordingWork(
         beginYear: artist.beginYear,
         endYear: artist.endYear,
         portrait: artist.portrait ?? null,
+        arrangedTraditional: resolved.traditional,
       };
       if (!composer.name) {
         pushGap(gaps, gap('composer-name-missing', 'artist', resolved.composerMbid));

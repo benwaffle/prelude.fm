@@ -75,6 +75,8 @@ export interface CatalogWork {
    * ('unmatched'); or we have a track and don't count it as classical ('held_back'); or no
    * recording is known ('unrecorded').
    */
+  /** A folk tune the composer arranged; absent from catalogues stored before this was read. */
+  traditional?: boolean;
   availability: 'playable' | 'unmatched' | 'held_back' | 'unrecorded';
   /** MusicBrainz's note telling it from works of the same title: "for viola, Rowland-Jones". */
   note: string | null;

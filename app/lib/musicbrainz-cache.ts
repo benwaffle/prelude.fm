@@ -4,7 +4,8 @@
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { db } from './db';
-import { chunksOf } from './db/chunked';
+import { chunksOf, jsonList } from './db/chunked';
+import { lineageOf } from './db/work-tree-sql';
 import {
   mbArtist,
   mbRecording,
@@ -23,6 +24,7 @@ import { normalizeIsrc } from './isrc';
 import {
   cataloguesOf,
   composerOf,
+  traditionalArrangersOf,
   imslpUrlOf,
   originalOf,
   parentPartOf,
@@ -114,9 +116,29 @@ async function cacheWorkStubs(
   }
 }
 
+/** The arranger to file a folk tune under: the one whose catalogue numbers it, or a set it is in. */
+async function catalogueArrangerOf(work: MbWork, parentMbid: string | null) {
+  const arrangers = traditionalArrangersOf(work);
+  if (arrangers.length === 0) return null;
+  const own = jsonList(cataloguesOf(work).map((catalogue) => catalogue.seriesId));
+  const rows = await db.all<{ series: string; composer: string }>(sql`
+    select c.series_mbid as series, w.composer_mbid as composer
+      from mb_work_catalogue c join mb_work w on w.mbid = c.work_mbid
+      where w.composer_mbid is not null and (c.series_mbid in (${own}) or c.series_mbid in (
+        select series_mbid from mb_work_catalogue
+          where work_mbid in ${lineageOf(jsonList(parentMbid ? [parentMbid] : []))}))
+      group by 1, 2 order by count(*) desc`);
+  const owners = new Map<string, string>();
+  for (const { series, composer } of rows) {
+    if (!owners.has(series)) owners.set(series, composer);
+  }
+  return arrangers.find((arranger) => [...owners.values()].includes(arranger)) ?? null;
+}
+
 async function cacheWork(work: MbWork): Promise<{ parentMbid: string | null }> {
   const parent = parentPartOf(work);
   const composer = composerOf(work);
+  const arranger = await catalogueArrangerOf(work, parent?.id ?? null);
 
   const row = {
     mbid: work.id,
@@ -124,7 +146,8 @@ async function cacheWork(work: MbWork): Promise<{ parentMbid: string | null }> {
     type: work.type ?? null,
     parentMbid: parent?.id ?? null,
     orderingKey: parent?.orderingKey ?? null,
-    composerMbid: composer?.id ?? null,
+    composerMbid: arranger ?? composer?.id ?? null,
+    traditional: arranger !== null,
     imslpUrl: imslpUrlOf(work),
     detail: 'full' as const,
     fetchedAt: new Date(),
@@ -697,7 +720,11 @@ export async function refreshWorkComposers(
     const work = await readAndCacheWork(source, mbid);
     read++;
     if (read % 50 === 0) options.onProgress?.(`  ${read} read, ${changed.length} changed`);
-    const after = work ? (composerOf(work)?.id ?? null) : (before?.composerMbid ?? null);
+    const [stored] = await db
+      .select({ composerMbid: mbWork.composerMbid })
+      .from(mbWork)
+      .where(eq(mbWork.mbid, mbid));
+    const after = stored?.composerMbid ?? null;
     if (!work || after === (before?.composerMbid ?? null)) return false;
     changed.push({ mbid, title: work.title, from: before?.composerMbid ?? null, to: after });
     // Reported as it happens, so a run that dies part way still says what it changed.

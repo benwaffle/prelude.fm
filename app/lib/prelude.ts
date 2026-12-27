@@ -37,6 +37,11 @@ export function surname(fullName: string): string {
   return parts[parts.length - 1] || fullName;
 }
 
+/** "Traditional, arr. Jean Sibelius" for a folk tune filed under its arranger. */
+export function creditedAs(composer: string, traditional: boolean | undefined): string {
+  return traditional ? `Traditional, arr. ${composer}` : composer;
+}
+
 // Applied to everyone, so a composer reads the same everywhere; it also keeps the four Bachs apart.
 export function shortName(fullName: string): string {
   const parts = fullName.trim().split(/\s+/).filter(Boolean);
@@ -201,6 +206,8 @@ export interface LibraryWork {
   composer: string | null;
   composerFull: string | null;
   composerId: string | null;
+  /** A folk tune the composer arranged. */
+  traditional: boolean;
   composerImage: string | null;
   era: Era | null;
   years: string;

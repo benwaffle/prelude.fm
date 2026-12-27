@@ -1,0 +1,1 @@
+ALTER TABLE `mb_work` ADD `traditional` integer DEFAULT false NOT NULL;

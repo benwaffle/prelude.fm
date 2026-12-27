@@ -16,6 +16,7 @@ import {
   workHref,
   type LibraryWork,
   type Movement,
+  creditedAs,
 } from '@/lib/prelude';
 import { Icon } from '../Icon';
 import { AddToQueueButton } from '../queue/AddToQueueButton';
@@ -204,7 +205,9 @@ function Hero({
 
         <div className="mt-[2px] flex flex-wrap items-baseline gap-x-4 gap-y-1 max-[900px]:gap-x-2">
           <span className="font-display text-[32px] leading-none font-medium max-[900px]:text-[18px]">
-            {work.composerFull ?? <Missing>composer</Missing>}
+            {(work.composerFull && creditedAs(work.composerFull, work.traditional)) ?? (
+              <Missing>composer</Missing>
+            )}
           </span>
           {work.years && (
             <span className="font-meta text-[12px] text-muted max-[900px]:text-[10.5px]">

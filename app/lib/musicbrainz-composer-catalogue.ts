@@ -153,6 +153,7 @@ export async function readComposerCatalogue(composerMbid: string): Promise<Compo
       movementCount: partCounts.get(work.mbid) ?? 0,
       recordingCount: recordingCounts.get(work.mbid) ?? 0,
       availability: recordingCounts.has(work.mbid) ? 'playable' : 'unrecorded',
+      traditional: resolved.traditional,
       note: noteOf.get(work.mbid) ?? null,
       inMusicBrainz: work.source === 'musicbrainz',
     };

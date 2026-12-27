@@ -12,6 +12,8 @@ export type DisplayWorkNode = {
   parentMbid: string | null;
   orderingKey: number | null;
   composerMbid: string | null;
+  /** The composer only arranged it: the tune is a folk tune. */
+  traditional?: boolean;
 };
 
 export type DisplayWorkReference = {
@@ -53,6 +55,7 @@ export type HierarchyBreak =
 export type WorkAttributes<R> = {
   references: R[];
   composerMbid: string | null;
+  traditional: boolean;
 };
 
 export type DisplayWork<
@@ -101,6 +104,7 @@ export function workAttributes<N extends DisplayWorkNode, R extends DisplayWorkR
   const references = carrier ? index.referencesByWork.get(carrier.mbid)! : [];
   const stated = (reference: R) =>
     Number(titleStatesSystem(carrier?.title ?? null, reference.normalizedSystem));
+  const composed = ancestorsNearestFirst.find((work) => work.composerMbid);
   return {
     // The first is the one shown: the catalogue the title uses (BWV, not BC), then the number most
     // editions agree on (K. 415, not K. 387b).
@@ -111,7 +115,8 @@ export function workAttributes<N extends DisplayWorkNode, R extends DisplayWorkR
         left.normalizedSystem.localeCompare(right.normalizedSystem) ||
         left.normalizedNumber.localeCompare(right.normalizedNumber),
     ),
-    composerMbid: ancestorsNearestFirst.find((work) => work.composerMbid)?.composerMbid ?? null,
+    composerMbid: composed?.composerMbid ?? null,
+    traditional: composed?.traditional ?? false,
   };
 }
 
@@ -129,6 +134,7 @@ export function resolveDisplayWork<N extends DisplayWorkNode, R extends DisplayW
       display: null,
       references: [],
       composerMbid: null,
+      traditional: false,
     };
   }
   const { chain, stopped } = climb(relatedMbid, index.workById);
