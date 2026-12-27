@@ -78,7 +78,7 @@ function Portrait({ name, image }: { name: string; image: string | null }) {
 
   if (!image || failed) {
     return (
-      <span className="onum flex h-full w-full items-center justify-center bg-paper-2 font-display text-[34px] font-medium text-muted shadow-[inset_0_0_0_1px_var(--rule)] max-[900px]:text-[24px]">
+      <span className="flex h-full w-full items-center justify-center bg-paper-2 font-display text-[34px] font-medium text-muted shadow-[inset_0_0_0_1px_var(--rule)] max-[900px]:text-[24px]">
         {initialsOf(name)}
       </span>
     );

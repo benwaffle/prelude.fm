@@ -130,8 +130,8 @@ function LifeRow({
   const end = c.died ?? (openEnded ? THIS_YEAR : c.born);
   const left = at(c.born);
   const right = at(end);
-  // Names sit after the bar, or before it when the bar reaches the right-hand side.
-  const labelBefore = right > 72;
+  // Names sit on whichever side of the bar has more room, so none runs off a narrow screen.
+  const labelBefore = left > 100 - right;
   const years = c.died !== null ? `${c.born}–${c.died}` : `b. ${c.born}, no death year on record`;
 
   return (

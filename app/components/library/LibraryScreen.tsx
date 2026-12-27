@@ -292,7 +292,7 @@ function Masthead({
             <span className="text-rule">·</span>
             <Tally value={composers} unit="composers" />
             <span className="text-rule">·</span>
-            <b className="onum font-semibold whitespace-nowrap text-ink not-italic">
+            <b className="font-semibold whitespace-nowrap text-ink not-italic">
               {hours}h {minutes}m
             </b>
             {/* The counts are stale until the refresh lands; say so. */}
@@ -312,7 +312,7 @@ function Masthead({
 function Tally({ value, unit }: { value: number; unit: string }) {
   return (
     <span className="flex items-baseline gap-2">
-      <b className="onum font-semibold whitespace-nowrap text-ink not-italic">{value}</b> {unit}
+      <b className="font-semibold whitespace-nowrap text-ink not-italic">{value}</b> {unit}
     </span>
   );
 }
@@ -385,8 +385,25 @@ function GroupIndex({
     land(10);
   };
 
+  // Scores of composers would push the library itself off a desktop screen: two rows, then ask.
+  const [all, setAll] = useState(false);
+  const folded = !all && groups.length > 24;
+
   return (
-    <nav className="no-bar flex flex-wrap gap-[6px] pt-[14px] pb-1 max-[900px]:flex-nowrap max-[900px]:overflow-x-auto max-[900px]:pt-[10px]">
+    <nav
+      className={`no-bar relative flex flex-wrap gap-[6px] pt-[14px] pb-1 max-[900px]:flex-nowrap max-[900px]:overflow-x-auto max-[900px]:pt-[10px] ${
+        folded ? 'min-[901px]:max-h-[86px] min-[901px]:overflow-hidden' : ''
+      }`}
+    >
+      {folded && (
+        <button
+          type="button"
+          onClick={() => setAll(true)}
+          className="absolute right-0 bottom-1 hidden cursor-pointer bg-paper py-[7px] pl-4 font-meta text-[9.5px] tracking-[0.16em] text-muted uppercase shadow-[-12px_0_12px_var(--paper)] hover:text-ink min-[901px]:block"
+        >
+          All {groups.length}
+        </button>
+      )}
       {groups.map((g) =>
         g.key ? (
           <button

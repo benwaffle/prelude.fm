@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -144,6 +145,21 @@ export function AppShell({ children }: AppShellProps) {
     };
   }, []);
 
+  // The player is a slim line until something plays, and phones add the tabs under it: pages
+  // leave exactly the room it takes.
+  const measureBottom = useCallback((bar: HTMLDivElement | null) => {
+    if (!bar) return;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() =>
+      root.style.setProperty('--player-h', `${bar.offsetHeight}px`),
+    );
+    observer.observe(bar);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--player-h');
+    };
+  }, []);
+
   preconnect('https://i.scdn.co');
   preconnect('https://api.spotify.com', { crossOrigin: 'anonymous' });
 
@@ -184,7 +200,7 @@ export function AppShell({ children }: AppShellProps) {
               placeholder={placeholder}
             />
             <div className="relative z-[1] min-h-screen">{children}</div>
-            <div className="fixed inset-x-0 bottom-0 z-10">
+            <div ref={measureBottom} className="fixed inset-x-0 bottom-0 z-10">
               <PlayerBar />
               <MobileTabs current={current} />
             </div>

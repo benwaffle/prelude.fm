@@ -142,14 +142,9 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  font-feature-settings: 'kern', 'liga', 'onum';
+  /* Lining figures: Cormorant's old-style 1 and 0 read as the letters I and o in catalogue numbers. */
+  font-feature-settings: 'kern', 'liga', 'lnum';
   overflow-x: hidden;
-}
-
-/* Old-style figures throughout the editorial type, tabular where numbers
-   need to line up. Tailwind has no utility for `onum`. */
-.onum {
-  font-feature-settings: 'onum';
 }
 
 /* Hide the horizontal scrollbar on the strips that scroll sideways. */

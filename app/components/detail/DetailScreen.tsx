@@ -154,10 +154,12 @@ function Loading({ children }: { children: ReactNode }) {
 
 function SectionHeading({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="mb-6 flex items-center gap-[14px]">
-      <span className="font-display text-2xl font-medium italic">{title}</span>
-      <span className="h-px flex-1 bg-rule" />
-      <span className="font-meta text-[11px] tracking-[0.12em] text-muted uppercase">
+    <div className="mb-6 flex flex-wrap items-center gap-x-[14px] gap-y-1">
+      <span className="font-display text-2xl font-medium italic max-[900px]:text-[20px]">
+        {title}
+      </span>
+      <span className="h-px min-w-6 flex-1 bg-rule" />
+      <span className="font-meta text-[11px] tracking-[0.12em] whitespace-nowrap text-muted uppercase">
         {children}
       </span>
     </div>
@@ -184,7 +186,7 @@ function Hero({
           <WorkPlate work={work} size="hero" />
         </CoverArt>
         <span className="pointer-events-none absolute inset-0 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.15),inset_0_0_40px_rgba(0,0,0,0.2)]" />
-        <div className="absolute -bottom-[30px] left-0 font-display text-[14px] text-muted italic max-[900px]:hidden">
+        <div className="absolute top-full left-0 mt-[10px] font-display text-[14px] text-muted italic max-[900px]:hidden">
           — {work.album}
         </div>
       </div>
@@ -296,7 +298,12 @@ function OtherRecordings({ workId, others }: { workId: string; others: Recording
 
       <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-[22px] pt-[18px] pb-1 max-[900px]:grid-cols-[repeat(auto-fill,minmax(118px,1fr))] max-[900px]:gap-[14px]">
         {others.map((r) => (
-          <RecordingTile key={r.recordingId} workId={workId} recording={r} layout="grid" />
+          <RecordingTile
+            key={`${r.recordingId}:${r.albumId}`}
+            workId={workId}
+            recording={r}
+            layout="grid"
+          />
         ))}
       </div>
     </section>
@@ -344,7 +351,7 @@ function MoreByComposer({
                 {initialsOf(composer)}
               </span>
             </CoverArt>
-            <span className="onum pointer-events-none absolute -right-2 -bottom-2 font-display text-[48px] leading-none font-bold text-paper [-webkit-text-stroke:1px_var(--ink)]">
+            <span className="pointer-events-none absolute -right-2 -bottom-2 font-display text-[48px] leading-none font-bold text-paper [-webkit-text-stroke:1px_var(--ink)]">
               {String(i + 1).padStart(2, '0')}
             </span>
           </div>

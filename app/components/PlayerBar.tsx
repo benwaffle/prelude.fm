@@ -305,22 +305,26 @@ function SeamLabels({ programme }: { programme: Programme }) {
   const { heard, movement, timeline } = programme;
   return (
     <div className="relative flex font-meta text-[9px] tracking-[0.14em] uppercase opacity-65 max-[900px]:hidden">
-      {heard.map((m, i) => (
-        <span
-          key={m.n}
-          className={`truncate border-l border-current pr-[6px] pl-[5px] first:border-l-0 first:pl-0 ${
-            m.n === movement.n ? 'font-semibold opacity-100' : ''
-          }`}
-          title={m.name}
-          style={{
-            width: `${(timeline.durations[i] / timeline.totalMs) * 100}%`,
-            opacity: m.liked ? 1 : 0.45,
-          }}
-        >
-          {m.liked && <span className="mr-1">♥</span>}
-          {numeralPrefix(m.roman)} {m.name}
-        </span>
-      ))}
+      {heard.map((m, i) => {
+        // A long programme leaves each movement a sliver: name only what fits, down to nothing.
+        const share = timeline.durations[i] / timeline.totalMs;
+        return (
+          <span
+            key={m.n}
+            className={`truncate border-l border-current pr-[6px] pl-[5px] first:border-l-0 first:pl-0 ${
+              m.n === movement.n ? 'font-semibold opacity-100' : ''
+            }`}
+            title={m.name}
+            style={{
+              width: `${share * 100}%`,
+              opacity: m.liked ? 1 : 0.45,
+            }}
+          >
+            {share >= 0.04 && m.liked && <span className="mr-1">♥</span>}
+            {share >= 0.06 && numeralPrefix(m.roman)} {share >= 0.12 && m.name}
+          </span>
+        );
+      })}
     </div>
   );
 }

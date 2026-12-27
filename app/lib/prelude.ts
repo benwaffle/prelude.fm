@@ -113,7 +113,7 @@ const TINTS: [tint: string, ink: string][] = [
   ['#2d4a52', '#f0ead6'],
   ['#2a1f2e', '#e6d9b8'],
   ['#3a2018', '#eadbc0'],
-  ['#6b7a7e', '#f5f0e1'],
+  ['#4f5d61', '#f5f0e1'],
   ['#2e2432', '#e9dcc4'],
   ['#3a3020', '#f2e7cc'],
   ['#2a3a2e', '#e8ddc3'],

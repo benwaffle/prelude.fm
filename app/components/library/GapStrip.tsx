@@ -57,7 +57,7 @@ export function GapStrip({ tracks }: { tracks: GapTrack[] }) {
       >
         <span className="w-[11px] font-meta text-muted">{open ? '–' : '+'}</span>
         {`${tracks.length} ${tracks.length === 1 ? 'track' : 'tracks'} MusicBrainz cannot place yet`}
-        <span className="font-display text-[12px] tracking-normal text-rule normal-case italic group-hover:text-muted">
+        <span className="font-display text-[12px] tracking-normal text-muted normal-case italic group-hover:text-ink-2">
           {open ? 'hide' : 'see what is missing'}
         </span>
       </button>

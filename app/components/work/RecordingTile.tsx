@@ -88,7 +88,7 @@ export function RecordingTile({
 
       <span className="flex flex-col items-end gap-[5px] whitespace-nowrap max-[900px]:col-start-2 max-[900px]:flex-row max-[900px]:items-baseline max-[900px]:justify-start max-[900px]:gap-3">
         {r.year && (
-          <span className="onum font-display text-[19px] leading-none text-ink-2 max-[900px]:text-[15px]">
+          <span className="font-display text-[19px] leading-none text-ink-2 max-[900px]:text-[15px]">
             {r.year}
           </span>
         )}

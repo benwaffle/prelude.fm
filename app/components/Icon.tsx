@@ -115,7 +115,7 @@ export function Waveform({ bars = 4, className = '' }: { bars?: number; classNam
       {heights.slice(0, bars).map((h, i) => (
         <i
           key={i}
-          className="animate-wave inline-block w-[2px] rounded-[1px] bg-accent"
+          className="animate-wave inline-block w-[2px] rounded-[1px] bg-current"
           style={{ height: h, animationDelay: `${i * 120}ms` }}
         />
       ))}

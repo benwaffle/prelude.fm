@@ -42,7 +42,7 @@ export type MovementListProps =
 const NOT_ON_RECORDING = "This recording doesn't include this movement";
 
 // One track can play several parts ("III–IV."): the numeral column fits the longest numeral, so
-// no numeral wraps and every row of the list stays aligned.
+// no numeral wraps and every row of the list stays aligned. A list with no numerals has no column.
 function numeralColumn(
   movements: Pick<Movement, 'roman'>[],
   minPx: number,
@@ -50,7 +50,7 @@ function numeralColumn(
 ): CSSProperties {
   const longest = Math.max(0, ...movements.map((m) => numeralPrefix(m.roman).length));
   return {
-    '--numeral': `${Math.max(minPx, Math.ceil(longest * fontPx * 0.5))}px`,
+    '--numeral': `${longest && Math.max(minPx, Math.ceil(longest * fontPx * 0.5))}px`,
   } as CSSProperties;
 }
 
@@ -64,7 +64,7 @@ export function MovementList(props: MovementListProps) {
               {props.sectionHeadings &&
                 m.section &&
                 m.section !== props.movements[i - 1]?.section && (
-                  <div className="truncate pt-[6px] pb-[1px] pl-[61px] hover:whitespace-normal font-display text-[13px] text-muted italic">
+                  <div className="truncate pt-[6px] pb-[1px] pl-[calc(39px+var(--numeral))] hover:whitespace-normal font-display text-[13px] text-muted italic">
                     {m.section}
                   </div>
                 )}
@@ -204,7 +204,7 @@ function CardRow({
         className="grid grid-cols-[15px_var(--numeral)_minmax(0,1fr)_auto] items-baseline gap-3 py-[3px] pr-[2px] opacity-40 select-none"
       >
         <span aria-hidden />
-        <span className="onum whitespace-nowrap text-right font-display text-[13px] text-muted italic">
+        <span className="whitespace-nowrap text-right font-display text-[13px] text-muted italic">
           {numeralPrefix(movement.roman)}
         </span>
         <div className="flex min-w-0 items-baseline font-display text-[14px] leading-[1.3] text-muted">
@@ -246,13 +246,13 @@ function CardRow({
         className={`flex w-4 translate-y-px cursor-pointer items-center justify-start transition-all duration-150 before:absolute before:-inset-3 before:content-[''] relative ${
           liked
             ? 'text-accent hover:scale-110 active:scale-95'
-            : 'text-rule group-hover:text-muted hover:text-muted active:scale-95'
+            : 'text-muted/50 group-hover:text-muted hover:text-muted active:scale-95'
         }`}
       />
 
       <span
-        className={`onum whitespace-nowrap text-right font-display text-[13px] ${
-          liked ? 'font-bold text-accent not-italic' : 'text-muted italic opacity-55'
+        className={`whitespace-nowrap text-right font-display text-[13px] ${
+          liked ? 'font-bold text-accent not-italic' : 'text-muted italic opacity-70'
         }`}
       >
         {numeralPrefix(movement.roman)}
@@ -260,7 +260,7 @@ function CardRow({
 
       <div
         className={`flex min-w-0 items-baseline font-display text-[14px] leading-[1.3] ${
-          isPlaying ? 'text-accent' : liked ? 'font-medium text-ink' : 'text-muted opacity-[0.62]'
+          isPlaying ? 'text-accent' : liked ? 'font-medium text-ink' : 'text-muted'
         }`}
       >
         <MovementName movement={movement} className="truncate group-hover/row:whitespace-normal" />
@@ -273,7 +273,7 @@ function CardRow({
 
       <span
         className={`font-meta text-[10.5px] tabular-nums ${
-          liked ? 'text-ink-2' : 'text-muted opacity-55'
+          liked ? 'text-ink-2' : 'text-muted opacity-75'
         }`}
       >
         {movement.duration}
@@ -286,7 +286,7 @@ function CardRow({
 function SectionHeading({ movement: m }: { movement: Movement }) {
   return (
     <li className="grid grid-cols-[var(--numeral)_1fr] items-baseline gap-4 pt-[14px] pb-[2px]">
-      <span className="onum whitespace-nowrap text-right font-display text-[22px] text-muted italic">
+      <span className="whitespace-nowrap text-right font-display text-[22px] text-muted italic">
         {numeralPrefix(m.roman)}
       </span>
       <span className="font-display text-[20px] font-medium">{m.section}</span>
@@ -309,7 +309,7 @@ function ProgrammeRow({
           title={NOT_ON_RECORDING}
           className="grid w-full grid-cols-[var(--numeral)_1fr_auto_auto] items-baseline gap-4 py-[10px] text-left opacity-40 select-none"
         >
-          <span className="onum whitespace-nowrap text-right font-display text-[22px] text-muted italic">
+          <span className="whitespace-nowrap text-right font-display text-[22px] text-muted italic">
             {numeralPrefix(m.roman)}
           </span>
           <span className="font-display text-[20px] font-medium text-muted">
@@ -337,7 +337,7 @@ function ProgrammeRow({
         <button
           type="button"
           onClick={() => list.onPlay(m)}
-          className={`onum cursor-pointer whitespace-nowrap text-right font-display text-[22px] ${
+          className={`cursor-pointer whitespace-nowrap text-right font-display text-[22px] ${
             playing ? 'font-bold text-accent not-italic' : 'text-muted italic'
           }`}
         >
@@ -367,7 +367,7 @@ function ProgrammeRow({
           onToggleLike={list.onToggleLike}
           size={12}
           className={`flex cursor-pointer transition-all duration-150 hover:scale-110 active:scale-95 ${
-            m.liked ? 'text-accent' : 'text-rule hover:text-muted'
+            m.liked ? 'text-accent' : 'text-muted/50 hover:text-muted'
           }`}
         />
       </div>

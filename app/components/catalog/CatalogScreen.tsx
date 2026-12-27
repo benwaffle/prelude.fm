@@ -304,7 +304,9 @@ function PaneHead({
       <span className="font-meta text-[9.5px] tracking-[0.2em] text-muted uppercase">{title}</span>
       {children}
       {count && (
-        <span className="ml-auto font-meta text-[9.5px] text-muted tabular-nums">{count}</span>
+        <span className="ml-auto text-right font-meta text-[9.5px] text-muted tabular-nums">
+          {count}
+        </span>
       )}
     </div>
   );
@@ -358,7 +360,10 @@ function ComposerPane({
 
   return (
     <div className={`${PANE} ${hidden ? 'max-[900px]:hidden' : ''}`}>
-      <PaneHead title="Composers" count={`${list.length} · ${totalWorks} playable works`}>
+      <PaneHead
+        title="Composers"
+        count={`${list.length.toLocaleString('en')} · ${totalWorks.toLocaleString('en')} playable works`}
+      >
         <Link
           href="/catalog/timeline"
           className="font-meta text-[9.5px] tracking-[0.2em] text-ink-2 uppercase"
