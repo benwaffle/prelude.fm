@@ -6,7 +6,8 @@ import { catalogComposer, mbArtist, spotifyArtist } from './db/schema';
 import { readWorkCatalogue, readWorkNeighbourhood } from './db/work-tree-sql';
 import { filmScoreInputs } from './film-score-inputs';
 import { FILM_COMPOSERS, filmScoreReason } from './film-scores';
-import type { CatalogComposer, CatalogWork } from './library-types';
+import { catalogueLines, type LineReference } from './catalogue-lines';
+import type { CatalogComposer, CatalogLine, CatalogWork } from './library-types';
 import { shapeHeldCatalogue, type HeldRelation } from './musicbrainz-catalogue-shape';
 import { indexWorks, resolveDisplayWork } from './musicbrainz-display-work';
 import { eraFor, lifespan, portraitOf, shortName, surname } from './prelude';
@@ -27,6 +28,8 @@ export function withoutFilmScores(
 
 export type ComposerCatalogue = {
   works: CatalogWork[];
+  /** The same works, one line per catalogue number. */
+  lines: CatalogLine[];
   /** Works with a playable recording. */
   playable: number;
   /** Distinct recordings (or unanchored tracks) across them. */
@@ -74,6 +77,7 @@ export async function readComposerCatalogue(composerMbid: string): Promise<Compo
   }
 
   const rows = new Map<string, CatalogWork>();
+  const referencesOf = new Map<string, LineReference[]>();
   const heldHere = new Set<string>();
   for (const node of works) {
     const resolved = resolveDisplayWork(node.mbid, index);
@@ -100,16 +104,15 @@ export async function readComposerCatalogue(composerMbid: string): Promise<Compo
       row.availability = 'unmatched';
     }
     rows.set(work.mbid, row);
+    referencesOf.set(work.mbid, resolved.references);
   }
-  const sorted = [...rows.values()].sort(
-    (left, right) =>
-      Number(left.catalog === null) - Number(right.catalog === null) ||
-      (left.catalog ?? '').localeCompare(right.catalog ?? '', 'en', { numeric: true }) ||
-      (left.title ?? '').localeCompare(right.title ?? '', 'en', { numeric: true }),
-  );
+  const listed = [...rows.values()];
   return {
-    works: sorted,
-    playable: sorted.filter((work) => work.availability === 'playable').length,
+    works: listed,
+    lines: catalogueLines(
+      listed.map((work) => ({ work, references: referencesOf.get(work.id) ?? [] })),
+    ),
+    playable: listed.filter((work) => work.availability === 'playable').length,
     recordings: heldHere.size,
     // Film-score inputs read about three rows per held track.
     rowsRead: works.length + references.length + recorded.length + links.length * 4,

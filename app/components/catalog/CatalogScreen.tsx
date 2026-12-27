@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   CatalogComposer,
+  CatalogLine,
   CatalogRecording,
   CatalogWork,
   CatalogWorkHeader,
@@ -22,6 +23,8 @@ import type { CatalogComposerList } from '@/lib/musicbrainz-composer-catalogue';
 import { useLibrary } from '@/lib/library-context';
 import { useServerQuery, type ServerQuery } from '@/lib/use-server-query';
 import { useNavSearch } from '../AppShell';
+import { sectionsByForm, sectionsByNumber } from '@/lib/catalogue-sections';
+import { normalizeMetadataText } from '@/lib/classical-normalization';
 import { initialsOf } from '@/lib/prelude';
 import { Icon } from '../Icon';
 import { LoadFailure } from '../LoadFailure';
@@ -30,6 +33,8 @@ import { Missing } from '../work/WorkText';
 import { catalogHref, parseCatalogUrl } from './catalog-url';
 
 const SEARCH_DELAY_MS = 180;
+
+const NO_LINES: CatalogLine[] = [];
 
 export function CatalogScreen() {
   const { likedTrackIds } = useLibrary();
@@ -46,8 +51,9 @@ export function CatalogScreen() {
   const works = useServerQuery(composerId ? () => getMusicBrainzCatalogWorks(composerId) : null, [
     composerId,
   ]);
-  const workList = works.status === 'ready' ? works.data.works : [];
-  const workId = url.workId ?? workList[0]?.id ?? null;
+  const lines = works.status === 'ready' ? works.data.lines : NO_LINES;
+  const firstPlayable = lines.find((line) => line.work.availability === 'playable') ?? lines[0];
+  const workId = url.workId ?? firstPlayable?.work.id ?? null;
 
   const recordings = useServerQuery(
     workId
@@ -89,14 +95,21 @@ export function CatalogScreen() {
     (works.status === 'ready' ? works.data.composer : null) ??
     composerList.find((c) => c.id === composerId) ??
     null;
-  const work = workList.find((w) => w.id === workId) ?? null;
+  const work = lines.flatMap(worksOf).find((w) => w.id === workId) ?? null;
 
-  // On phones each level is one long page; start the new one at its top.
+  // On phones each level is one long page: start a new one at its top, and go back to where the
+  // list was left.
+  const leftAt = useRef<Record<number, number>>({});
+  const shownLevel = useRef(level);
   useEffect(() => {
-    window.scrollTo(0, 0);
+    window.scrollTo(0, level < shownLevel.current ? (leftAt.current[level] ?? 0) : 0);
+    shownLevel.current = level;
   }, [level]);
 
-  const go = (href: string) => router.push(href, { scroll: false });
+  const go = (href: string) => {
+    leftAt.current[level] = window.scrollY;
+    router.push(href, { scroll: false });
+  };
 
   return (
     <div className="relative z-[1] flex min-h-screen flex-col pb-[var(--player-h)] max-[900px]:pb-[calc(var(--player-h)+24px)]">
@@ -152,8 +165,9 @@ export function CatalogScreen() {
           hidden={level !== 0}
         />
         <WorkPane
+          key={composerId}
           composer={composer}
-          works={workList}
+          lines={lines}
           loading={works.status === 'loading'}
           failure={
             works.status === 'error' && (
@@ -166,6 +180,7 @@ export function CatalogScreen() {
             )
           }
           selectedId={workId}
+          linkedId={url.workId}
           onSelect={(w) => go(catalogHref(composerId, w.id))}
           hidden={level !== 1}
         />
@@ -425,39 +440,69 @@ function ComposerFace({ name, image }: { name: string; image: string | null }) {
   );
 }
 
+function worksOf(line: CatalogLine): CatalogWork[] {
+  return [line.work, ...line.others];
+}
+
+const searchable = (text: string) => ` ${normalizeMetadataText(text)}`;
+
+// Each word of the query starts a word of the line: "bwv 1007" and "cello suite" both work, and
+// "100" finds BWV 100 and 1007 but not 2100.
+function lineMatcher(query: string): (line: CatalogLine) => boolean {
+  const words = searchable(query.replace(/(\p{L})(?=\d)/gu, '$1 '))
+    .split(' ')
+    .filter(Boolean);
+  return (line) => {
+    const text = searchable(
+      [line.system, line.number, ...worksOf(line).flatMap((w) => [w.title, w.catalog])].join(' '),
+    );
+    return words.every((word) => text.includes(` ${word}`));
+  };
+}
+
+// A catalogue this short is easier to read whole than to open chapter by chapter.
+const SHORT_CATALOGUE = 60;
+
 function WorkPane({
   composer,
-  works,
+  lines,
   loading,
   failure,
   selectedId,
+  linkedId,
   onSelect,
   hidden,
 }: {
   composer: CatalogComposer | null;
-  works: CatalogWork[];
+  lines: CatalogLine[];
   loading: boolean;
   failure: ReactNode;
   selectedId: string | null;
+  /** The work the address names, whose chapter opens by itself. */
+  linkedId: string | null;
   onSelect: (w: CatalogWork) => void;
   hidden: boolean;
 }) {
-  const byGenre = useMemo(() => {
-    // A null genre means `work.form` was never recorded: keep those works visible under a heading
-    // that says so.
-    const map = new Map<string | null, CatalogWork[]>();
-    for (const w of works) {
-      const bucket = map.get(w.genre);
-      if (bucket) bucket.push(w);
-      else map.set(w.genre, [w]);
-    }
-    // Biggest groups first; the unrecorded pile always sits last.
-    return Array.from(map).sort((a, b) => {
-      if (a[0] === null) return 1;
-      if (b[0] === null) return -1;
-      return b[1].length - a[1].length || a[0].localeCompare(b[0]);
-    });
-  }, [works]);
+  const [query, setQuery] = useState('');
+  const [playableOnly, setPlayableOnly] = useState(false);
+  const [byForm, setByForm] = useState(false);
+  // What the reader opened or closed, over the default.
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+
+  const workCount = lines.reduce((count, line) => count + worksOf(line).length, 0);
+  const numbered = lines.some((line) => line.system !== null);
+  const shown = useMemo(() => {
+    const matches = lineMatcher(query);
+    return lines.filter(
+      (line) =>
+        (!playableOnly || worksOf(line).some((w) => w.availability === 'playable')) &&
+        matches(line),
+    );
+  }, [lines, query, playableOnly]);
+  const sections = useMemo(
+    () => (byForm ? sectionsByForm(shown) : sectionsByNumber(shown)),
+    [shown, byForm],
+  );
 
   if (!composer) {
     return (
@@ -468,9 +513,12 @@ function WorkPane({
     );
   }
 
+  const openByDefault =
+    query.trim() !== '' || shown.length <= SHORT_CATALOGUE || sections.length === 1;
+
   return (
     <div className={`${PANE} ${hidden ? 'max-[900px]:hidden' : ''}`}>
-      <PaneHead title="Works" count={String(works.length)} />
+      <PaneHead title="Works" count={loading ? undefined : workCount.toLocaleString()} />
 
       <div className="relative border-b border-rule px-[18px] pt-4 pb-[14px] max-[900px]:px-4 max-[900px]:pt-[14px] max-[900px]:pb-3">
         <div className="flex items-start gap-[14px]">
@@ -488,78 +536,237 @@ function WorkPane({
         </div>
         <div className="mt-[10px] flex flex-wrap gap-x-[14px] gap-y-1">
           <Fact k="Era" v={composer.era ?? '—'} />
-          <Fact k="Works" v={loading ? '…' : String(works.length)} />
+          <Fact k="Works" v={loading ? '…' : workCount.toLocaleString()} />
           <Fact k="Playable" v={String(composer.workCount ?? 'not counted')} />
           <Fact k="Recordings" v={String(composer.recordingCount ?? 'not counted')} />
         </div>
       </div>
 
+      {lines.length > 0 && (
+        <div className="border-b border-rule px-[18px] py-[10px] max-[900px]:px-4">
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={numbered ? 'Find a number or title' : 'Find a title'}
+            aria-label={`Find a work by ${composer.name}`}
+            className="w-full border-b border-rule bg-transparent py-1 font-display text-[15px] text-ink outline-none placeholder:text-muted placeholder:italic focus:border-ink-2 max-[900px]:text-[16px]"
+          />
+          <div className="mt-[9px] flex flex-wrap items-center gap-x-4 gap-y-2 font-meta text-[9.5px] tracking-[0.12em] uppercase">
+            {numbered && (
+              <span className="flex gap-3">
+                <Choice on={!byForm} onClick={() => setByForm(false)}>
+                  By number
+                </Choice>
+                <Choice on={byForm} onClick={() => setByForm(true)}>
+                  By form
+                </Choice>
+              </span>
+            )}
+            <label className="ml-auto flex cursor-pointer items-center gap-[6px] text-muted">
+              <input
+                type="checkbox"
+                checked={playableOnly}
+                onChange={(event) => setPlayableOnly(event.target.checked)}
+                className="accent-[var(--accent)]"
+              />
+              Playable only
+            </label>
+          </div>
+        </div>
+      )}
+
       {failure}
-      {works.length === 0 && !failure && (
+      {shown.length === 0 && !failure && (
         <PaneEmpty>
-          {loading ? 'Reading the catalogue…' : 'No works are recorded for this composer yet.'}
+          {loading
+            ? 'Reading the catalogue…'
+            : lines.length === 0
+              ? 'No works are recorded for this composer yet.'
+              : 'No work here matches that.'}
         </PaneEmpty>
       )}
-      {byGenre.map(([genre, group]) => (
-        <Fragment key={genre ?? '\u0000unrecorded'}>
-          <div
-            className={`border-b border-rule px-[18px] pt-4 pb-[6px] font-meta text-[9px] tracking-[0.2em] uppercase max-[900px]:px-4 ${
-              genre === null ? 'text-accent' : 'text-muted'
-            }`}
-          >
-            {genre ?? 'Form not recorded'}
-          </div>
-          {group.map((w) => (
+      {sections.map((section) => {
+        const open =
+          toggled[section.key] ??
+          (openByDefault ||
+            section.lines.some((line) => worksOf(line).some((w) => w.id === linkedId)));
+        return (
+          <Fragment key={section.key}>
             <button
-              key={w.id}
               type="button"
-              onClick={() => onSelect(w)}
-              className={`grid w-full cursor-pointer grid-cols-[1fr_auto] items-baseline gap-3 px-[18px] py-[9px] text-left hover:bg-paper-2 max-[900px]:px-4 ${
-                selectedId === w.id ? 'bg-paper-3' : ''
-              }`}
+              aria-expanded={open}
+              onClick={() => setToggled({ ...toggled, [section.key]: !open })}
+              className="sticky top-[35px] z-[2] grid w-full cursor-pointer grid-cols-[12px_1fr_auto] items-baseline gap-2 border-b border-rule bg-paper px-[18px] py-[10px] text-left hover:bg-paper-2 max-[900px]:top-0 max-[900px]:px-4"
             >
               <span
-                className={`min-w-0 font-display text-[16px] leading-[1.2] ${
-                  selectedId === w.id ? 'font-semibold' : ''
-                }`}
+                aria-hidden
+                className={`font-meta text-[10px] text-muted transition-transform ${open ? 'rotate-90' : ''}`}
               >
-                {w.title ?? <Uncached />}
-                {w.nickname && (
-                  <>
-                    , <span className="text-accent italic">“{w.nickname}”</span>
-                  </>
-                )}
-                <span className="mt-[2px] flex items-baseline gap-2 font-meta text-[9.5px] tracking-[0.1em] text-muted uppercase">
-                  {w.catalog && <span>{w.catalog}</span>}
-                  {w.catalog && w.year && <span>·</span>}
-                  {w.year && <span>{w.year}</span>}
-                  {w.movementCount > 0 && (
-                    <>
-                      <span>·</span>
-                      <span>
-                        {w.movementCount} mvt{w.movementCount !== 1 ? 's' : ''}
-                      </span>
-                    </>
-                  )}
-                </span>
+                ›
               </span>
-              <span className="flex flex-col items-end font-display text-[12px] whitespace-nowrap text-muted italic">
-                {w.availability === 'playable' ? (
-                  <span>
-                    <b className="font-semibold text-ink-2 not-italic">{w.recordingCount}</b> rec.
-                  </span>
-                ) : (
-                  <span>
-                    {w.availability === 'unmatched' ? 'not on Spotify yet' : 'no recording known'}
+              <span className="min-w-0 font-display text-[16px] leading-[1.2]">
+                {section.name ?? section.range}
+                {section.name && section.range && (
+                  <span className="ml-2 font-meta text-[9.5px] tracking-[0.06em] whitespace-nowrap text-muted">
+                    {section.range}
                   </span>
                 )}
-                {!w.inMusicBrainz && <span className="text-accent">not in MusicBrainz</span>}
+              </span>
+              <span className="font-meta text-[10px] text-muted tabular-nums">
+                {section.lines.length}
               </span>
             </button>
-          ))}
-        </Fragment>
-      ))}
+            {open &&
+              section.lines.map((line) => (
+                <LineRow
+                  key={line.work.id}
+                  line={line}
+                  selectedId={selectedId}
+                  linkedId={linkedId}
+                  onSelect={onSelect}
+                />
+              ))}
+          </Fragment>
+        );
+      })}
     </div>
+  );
+}
+
+function Choice({
+  on,
+  onClick,
+  children,
+}: {
+  on: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      className={`cursor-pointer border-b uppercase ${on ? 'border-accent text-ink' : 'border-transparent text-muted'}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function LineRow({
+  line,
+  selectedId,
+  linkedId,
+  onSelect,
+}: {
+  line: CatalogLine;
+  selectedId: string | null;
+  linkedId: string | null;
+  onSelect: (w: CatalogWork) => void;
+}) {
+  const [toggled, setToggled] = useState<boolean | null>(null);
+  const open = toggled ?? line.others.some((w) => w.id === linkedId);
+  const playable = line.others.filter((w) => w.availability === 'playable').length;
+  return (
+    <>
+      <WorkRow
+        work={line.work}
+        reference={line.system ? `${line.system} ${line.number}` : line.work.catalog}
+        selected={selectedId === line.work.id}
+        linked={linkedId === line.work.id}
+        onSelect={onSelect}
+      />
+      {line.others.length > 0 && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setToggled(!open)}
+          className="block w-full cursor-pointer px-[18px] pb-[9px] text-left font-meta text-[10px] text-muted hover:text-ink max-[900px]:px-4"
+        >
+          {open ? '−' : '+'} {line.others.length} more under {line.system} {line.number}
+          {playable > 0 && ` · ${playable} playable`}
+        </button>
+      )}
+      {open && (
+        <div className="ml-[18px] border-l border-rule max-[900px]:ml-4">
+          {line.others.map((work) => (
+            <WorkRow
+              key={work.id}
+              work={work}
+              reference={work.catalog}
+              selected={selectedId === work.id}
+              linked={linkedId === work.id}
+              onSelect={onSelect}
+            />
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+function WorkRow({
+  work: w,
+  reference,
+  selected,
+  linked,
+  onSelect,
+}: {
+  work: CatalogWork;
+  reference: string | null;
+  selected: boolean;
+  linked: boolean;
+  onSelect: (w: CatalogWork) => void;
+}) {
+  // Opened from a link, the work can be far down its chapter.
+  const row = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (linked) row.current?.scrollIntoView({ block: 'nearest' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only as the row first appears
+  }, []);
+  return (
+    <button
+      ref={row}
+      type="button"
+      onClick={() => onSelect(w)}
+      className={`grid w-full scroll-mt-[90px] cursor-pointer grid-cols-[1fr_auto] items-baseline gap-3 px-[18px] py-[9px] text-left hover:bg-paper-2 max-[900px]:px-4 ${
+        selected ? 'bg-paper-3' : ''
+      }`}
+    >
+      <span
+        className={`min-w-0 font-display text-[16px] leading-[1.2] ${selected ? 'font-semibold' : ''}`}
+      >
+        {w.title ?? <Uncached />}
+        {w.nickname && (
+          <>
+            , <span className="text-accent italic">“{w.nickname}”</span>
+          </>
+        )}
+        <span className="mt-[2px] flex items-baseline gap-2 font-meta text-[9.5px] tracking-[0.1em] text-muted uppercase">
+          {[
+            reference,
+            w.year,
+            w.movementCount > 0 && `${w.movementCount} mvt${w.movementCount !== 1 ? 's' : ''}`,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </span>
+      </span>
+      <span className="flex flex-col items-end font-display text-[12px] whitespace-nowrap text-muted italic">
+        {w.availability === 'playable' ? (
+          <span>
+            <b className="font-semibold text-ink-2 not-italic">{w.recordingCount}</b> rec.
+          </span>
+        ) : (
+          <span>
+            {w.availability === 'unmatched' ? 'not on Spotify yet' : 'no recording known'}
+          </span>
+        )}
+        {!w.inMusicBrainz && <span className="text-accent">not in MusicBrainz</span>}
+      </span>
+    </button>
   );
 }
 

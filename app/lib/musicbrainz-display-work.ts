@@ -1,3 +1,4 @@
+import { agreement, titleStatesSystem } from './catalogue-lines';
 import { isWholeOfNumbers, workLevelOf, type WorkLevel } from './musicbrainz-work-level';
 
 // The card, catalogue and work heading must agree, so the rule lives here. References and composer
@@ -97,9 +98,16 @@ export function workAttributes<N extends DisplayWorkNode, R extends DisplayWorkR
   const carrier = ancestorsNearestFirst.find(
     (work) => (index.referencesByWork.get(work.mbid) ?? []).length > 0,
   );
+  const references = carrier ? index.referencesByWork.get(carrier.mbid)! : [];
+  const stated = (reference: R) =>
+    Number(titleStatesSystem(carrier?.title ?? null, reference.normalizedSystem));
   return {
-    references: [...(carrier ? index.referencesByWork.get(carrier.mbid)! : [])].sort(
+    // The first is the one shown: the catalogue the title uses (BWV, not BC), then the number most
+    // editions agree on (K. 415, not K. 387b).
+    references: [...references].sort(
       (left, right) =>
+        stated(right) - stated(left) ||
+        agreement(right, references) - agreement(left, references) ||
         left.normalizedSystem.localeCompare(right.normalizedSystem) ||
         left.normalizedNumber.localeCompare(right.normalizedNumber),
     ),

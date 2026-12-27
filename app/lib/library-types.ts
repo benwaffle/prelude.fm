@@ -80,6 +80,16 @@ export interface CatalogWork {
   inMusicBrainz: boolean;
 }
 
+/** One catalogue number, or one work with none. */
+export interface CatalogLine {
+  /** "BWV"; null when neither the catalogue nor the title gives a number. */
+  system: string | null;
+  number: string | null;
+  work: CatalogWork;
+  /** Arrangements, versions and loose movements under the same number. */
+  others: CatalogWork[];
+}
+
 export interface CatalogRecording extends RecordingSummary {
   liked: number;
 }

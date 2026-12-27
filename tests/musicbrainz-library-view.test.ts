@@ -1,3 +1,4 @@
+import type { CatalogLine } from '@/lib/library-types';
 import assert from 'node:assert/strict';
 import { eq, sql } from 'drizzle-orm';
 import test, { before, beforeEach } from 'node:test';
@@ -153,6 +154,8 @@ beforeEach(async () => {
   await resetTestDatabase(db);
   await seedPartialSonata();
 });
+
+const worksOf = (lines: CatalogLine[]) => lines.flatMap((line) => [line.work, ...line.others]);
 
 test('gathers the movements of one work on one issue into a single card', async () => {
   const { works } = await view(['track-i', 'track-ii']);
@@ -578,7 +581,8 @@ test('the catalogue lists only works we can play, under the same identity as a c
   assert.equal(composers[0].era, 'Classical');
   assert.equal(composers[0].image, null, 'MusicBrainz has no portrait to show');
 
-  const { works, composer } = await getMusicBrainzCatalogWorks('mozart');
+  const { lines, composer } = await getMusicBrainzCatalogWorks('mozart');
+  const works = worksOf(lines);
   assert.deepEqual([composer?.workCount, composer?.recordingCount], [1, 2]);
   assert.deepEqual(
     works.map((work) => [work.id, work.catalog, work.movementCount, work.recordingCount]),
@@ -676,7 +680,7 @@ test("a composer's works list the whole catalogue, each marked for what we hold"
 
   const { getMusicBrainzCatalogWorks, getMusicBrainzCatalogWorkHeader } =
     await import('@/app/actions/catalog-mb');
-  const { works } = await getMusicBrainzCatalogWorks('mozart');
+  const works = worksOf((await getMusicBrainzCatalogWorks('mozart')).lines);
   assert.deepEqual(
     works.map((work) => [
       work.id,
@@ -728,7 +732,7 @@ test('a track linked to a work of ours plays from the catalogue', async () => {
   });
 
   const { getMusicBrainzCatalogWorks } = await import('@/app/actions/catalog-mb');
-  const lost = (await getMusicBrainzCatalogWorks('mozart')).works.find(
+  const lost = worksOf((await getMusicBrainzCatalogWorks('mozart')).lines).find(
     (work) => work.id === 'pfm-lost',
   );
   assert.deepEqual(
@@ -863,7 +867,7 @@ test('a composer with nothing playable is counted, not listed, and found by name
   const opened = await getMusicBrainzCatalogWorks('clementi');
   assert.equal(opened.composer?.name, 'Muzio Clementi');
   assert.deepEqual(
-    opened.works.map((work) => [work.id, work.availability]),
+    worksOf(opened.lines).map((work) => [work.id, work.availability]),
     [['gradus', 'unrecorded']],
   );
 });
@@ -915,7 +919,7 @@ test('a medley appears under each work it performs, and is accounted for once', 
 test('the work heading reads the same values as the catalogue row', async () => {
   const { getMusicBrainzCatalogWorkHeader, getMusicBrainzCatalogWorks } =
     await import('@/app/actions/catalog-mb');
-  const [row] = (await getMusicBrainzCatalogWorks('mozart')).works;
+  const [row] = worksOf((await getMusicBrainzCatalogWorks('mozart')).lines);
   const header = await getMusicBrainzCatalogWorkHeader('sonata');
 
   assert.ok(header);
@@ -986,7 +990,7 @@ test('a composer with more works than one statement can bind returns all of them
 
   const { getMusicBrainzCatalogWorks, getMusicBrainzCatalogComposers } =
     await import('@/app/actions/catalog-mb');
-  const listed = (await getMusicBrainzCatalogWorks('mozart')).works;
+  const listed = worksOf((await getMusicBrainzCatalogWorks('mozart')).lines);
   // The fixture's own sonata is in there too.
   assert.equal(listed.length, total + 1);
   // Opening the composer counted them for the list.

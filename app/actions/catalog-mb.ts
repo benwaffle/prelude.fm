@@ -26,8 +26,8 @@ import { ancestry } from '@/lib/musicbrainz-work-tree';
 import { findProviderTracksForWork } from '@/lib/musicbrainz-work-queries';
 import type {
   CatalogComposer,
+  CatalogLine,
   CatalogRecording,
-  CatalogWork,
   CatalogWorkHeader,
 } from '@/lib/library-types';
 
@@ -78,7 +78,7 @@ export async function getMusicBrainzCatalogComposers(): Promise<CatalogComposerL
 // The composer's whole catalogue, counted afresh; the count is kept for the composer list.
 export async function getMusicBrainzCatalogWorks(
   composerMbid: string,
-): Promise<{ composer: CatalogComposer | null; works: CatalogWork[] }> {
+): Promise<{ composer: CatalogComposer | null; lines: CatalogLine[] }> {
   const [catalogue, composers] = await Promise.all([
     readComposerCatalogue(composerMbid),
     readCatalogComposers([composerMbid]),
@@ -89,7 +89,7 @@ export async function getMusicBrainzCatalogWorks(
     composer: composer
       ? { ...composer, workCount: catalogue.playable, recordingCount: catalogue.recordings }
       : null,
-    works: catalogue.works,
+    lines: catalogue.lines,
   };
 }
 
