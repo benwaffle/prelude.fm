@@ -260,6 +260,7 @@ test('releases without a link are searched by ISRC, and "not on Spotify" is kept
     'search GBABS0000001',
     'search GBABS0000002',
     'search GBSRC0000001',
+    'search GBSRC0000002',
     `albums ${SEARCHED}`,
     `albumTrackIds ${SEARCHED}`,
     'tracks 2',
@@ -280,7 +281,7 @@ test('releases without a link are searched by ISRC, and "not on Spotify" is kept
     [
       ['release-absent', 'not_found', ['GBABS0000001', 'GBABS0000002'], [], 2],
       ['release-held', 'held', ['GBHLD0000001', 'GBHLD0000002'], ['held-album'], 0],
-      ['release-search', 'found', ['GBSRC0000001'], [SEARCHED], 1],
+      ['release-search', 'found', ['GBSRC0000001', 'GBSRC0000002'], [SEARCHED], 2],
     ],
   );
   const rows = await db.select().from(schema.matchQueue);
@@ -353,6 +354,25 @@ test('of the albums carrying a recording, the one nearest the release is read', 
     spotify.calls.filter((call) => call.startsWith('albums')),
     [`albums ${SEARCHED}`],
   );
+});
+
+test('an album sharing only one recording with the release is not it', async () => {
+  const spotify = fakeSpotify();
+  const search = spotify.client.searchTracksByIsrc;
+  spotify.client.searchTracksByIsrc = async (isrc) =>
+    isrc === 'GBSRC0000001'
+      ? (await search(isrc)).map((hit) => ({
+          ...hit,
+          album: { ...hit.album, id: 'AAAAAAAAAAAAAAAAAAAAA0', total_tracks: 40 },
+        }))
+      : [];
+  const progress = await run(crawl.isrcSearchWalk(spotify.client), spotify.client).done;
+  assert.equal(progress.albumsRead, 0);
+  const [row] = await db
+    .select()
+    .from(schema.spotifyCrawl)
+    .where(eq(schema.spotifyCrawl.subject, 'release-search'));
+  assert.equal(row.outcome, 'not_found');
 });
 
 test('a dropped request leaves its album queued and the rest carry on', async () => {

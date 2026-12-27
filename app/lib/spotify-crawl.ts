@@ -353,10 +353,10 @@ export async function isrcSearchCandidates(
 }
 
 /** Finds the Spotify album of each release, by its ISRCs. */
-async function searchByIsrc(client: SpotifyCrawlClient, candidates: IsrcSearchCandidate[]) {
+async function searchByIsrc(client: SpotifyCrawlClient, releases: IsrcSearchCandidate[]) {
   // An album of ours carrying every ISRC we would search by is this release; no search needed. One
   // ISRC alone may only be a recording the two albums share.
-  const allIsrcs = candidates.flatMap((candidate) => candidate.isrcs);
+  const allIsrcs = releases.flatMap((candidate) => candidate.isrcs);
   const heldRows = await db.all<{ isrc: string; albumId: string }>(sql`
     select distinct isrc, spotify_album_id as albumId from spotify_track
      where isrc in (${jsonList(allIsrcs)})`);
@@ -367,7 +367,7 @@ async function searchByIsrc(client: SpotifyCrawlClient, candidates: IsrcSearchCa
 
   const rows: (typeof spotifyCrawl.$inferInsert)[] = [];
   const found = new Set<string>();
-  for (const { releaseMbid, isrcs, trackCount } of candidates) {
+  for (const { releaseMbid, isrcs, trackCount } of releases) {
     const held = (heldAlbums.get(isrcs[0]) ?? []).filter((album) =>
       isrcs.every((isrc) => heldAlbums.get(isrc)?.includes(album)),
     );
@@ -382,38 +382,42 @@ async function searchByIsrc(client: SpotifyCrawlClient, candidates: IsrcSearchCa
       });
       continue;
     }
-    const searched: string[] = [];
-    let albums: string[] = [];
+    const carrying: { id: string; total: number }[][] = [];
     for (const isrc of isrcs) {
-      searched.push(isrc);
       const hits = await client.searchTracksByIsrc(isrc);
-      const carrying = hits
-        .filter((hit) => normalizeIsrc(hit.external_ids?.isrc) === isrc && hit.album?.id)
-        .map((hit) => hit.album);
-      // The recording is on compilations too, about four albums a search. The release's own
-      // album is the one nearest its length.
-      const distance = (album: (typeof carrying)[number]) =>
-        Math.abs((album.total_tracks ?? Infinity) - trackCount);
-      carrying.sort((a, b) => distance(a) - distance(b) || a.id.localeCompare(b.id));
-      albums = carrying.slice(0, 1).map((album) => album.id);
-      if (albums.length > 0) break;
+      carrying.push(
+        hits
+          .filter((hit) => normalizeIsrc(hit.external_ids?.isrc) === isrc && hit.album?.id)
+          .map((hit) => ({ id: hit.album.id, total: hit.album.total_tracks ?? Infinity })),
+      );
     }
+    // The recording is on compilations too, about four albums a search. The release's own album
+    // carries both ISRCs, or carries the one Spotify has and is about the release's length.
+    const distance = (album: { total: number }) => Math.abs(album.total - trackCount);
+    const [first, second = []] = carrying;
+    const both = first.filter((album) => second.some(({ id }) => id === album.id));
+    const candidates =
+      both.length > 0
+        ? both
+        : carrying.flat().filter((album) => distance(album) <= Math.max(1, trackCount / 10));
+    candidates.sort((a, b) => distance(a) - distance(b) || a.id.localeCompare(b.id));
+    const albums = candidates.slice(0, 1).map((album) => album.id);
     albums.forEach((album) => found.add(album));
     rows.push({
       kind: 'isrc_search',
       subject: releaseMbid,
-      isrcs: searched,
+      isrcs,
       albumIds: albums,
       outcome: albums.length > 0 ? 'found' : 'not_found',
-      requests: searched.length,
+      requests: isrcs.length,
     });
   }
   return { rows, found };
 }
 
 /**
- * (b) Releases with ISRCs but no Spotify link: Spotify search `isrc:` names the album. One request
- * a release, two when the first ISRC finds nothing.
+ * (b) Releases with ISRCs but no Spotify link: Spotify search `isrc:` names the album. Two
+ * requests a release.
  */
 export function isrcSearchWalk(client: SpotifyCrawlClient): CrawlWalk {
   let cursor = '';
