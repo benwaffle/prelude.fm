@@ -38,15 +38,18 @@ export function MovementName({
   movement,
   className,
   name = movement.name,
+  tag = true,
 }: {
   movement: Pick<Movement, 'name' | 'unnamed'>;
   className?: string;
   name?: string;
+  /** False where the list itself says which rows are Spotify's titles. */
+  tag?: boolean;
 }) {
   return (
     <>
       <span className={className}>{name}</span>
-      {movement.unnamed && (
+      {tag && movement.unnamed && (
         <span
           title={unnamedMovementNote(movement)}
           className="ml-[9px] shrink-0 align-middle font-meta text-[8px] tracking-[0.18em] uppercase not-italic opacity-70"

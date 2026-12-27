@@ -54,8 +54,27 @@ function numeralColumn(
 ): CSSProperties {
   const longest = Math.max(0, ...movements.map((m) => numeralPrefix(m.roman).length));
   return {
-    '--numeral': `${(longest || always) && Math.max(minPx, Math.ceil(longest * fontPx * 0.5))}px`,
+    '--numeral': `${longest || always ? Math.max(minPx, Math.ceil(longest * fontPx * 0.5)) : 0}px`,
   } as CSSProperties;
+}
+
+// Spotify titles an oratorio's tracks "Pt. 1: Aria. …". Where we have only those titles, the part
+// they all name heads them once instead of opening every row. A matched movement that sits between
+// two tracks of a part, in album order, stays under that part's heading.
+function underSpotifyHeadings(movements: Movement[]): Movement[] {
+  const parts = movements.map((m) =>
+    m.unnamed && !m.section && !m.missing && m.name.includes(': ')
+      ? m.name.slice(0, m.name.indexOf(': '))
+      : null,
+  );
+  const shared = (part: string | null) =>
+    part !== null && parts.filter((other) => other === part).length > 1 ? part : null;
+  return movements.map((m, i) => {
+    const between =
+      !m.section && !m.roman && parts[i - 1] === parts[i + 1] ? (parts[i - 1] ?? null) : null;
+    const section = shared(parts[i] ?? between);
+    return section ? { ...m, section } : m;
+  });
 }
 
 export function MovementList(props: MovementListProps) {
@@ -85,19 +104,32 @@ export function MovementList(props: MovementListProps) {
           </div>
         </div>
       );
-    case 'programme':
+    case 'programme': {
+      const programme = underSpotifyHeadings(props.movements);
+      const unmatched = programme.filter((m) => m.unnamed && !m.missing).length;
       return (
         <ol
           className="m-0 flex list-none flex-col border-y border-rule p-0"
           style={numeralColumn(props.movements, 36, 22)}
         >
-          {props.movements.map((m, i) => {
-            const previous = props.movements[i - 1];
+          {unmatched > 0 && (
+            <li className="pt-[10px] pb-[2px] font-display text-[14px] text-muted italic">
+              {unmatched === programme.length
+                ? 'None of these tracks is matched to a movement yet'
+                : `${unmatched} of these ${programme.length} tracks ${unmatched === 1 ? 'is' : 'are'} not matched to a movement yet`}
+              : {unmatched === 1 ? 'it shows' : 'they show'} Spotify’s own track title
+              {unmatched === 1 ? '' : 's'}, in album order.
+            </li>
+          )}
+          {programme.map((m, i) => {
+            const previous = programme[i - 1];
             // The section's own track ("V. Sanctus") already heads its sub-parts.
             const opensSection =
               m.section &&
               previous?.section !== m.section &&
-              !(previous && !previous.section && previous.position === m.position);
+              // A heading taken from Spotify's titles has no track of its own to stand in for it.
+              (!props.movements[i].section ||
+                !(previous && !previous.section && previous.position === m.position));
             return (
               <Fragment key={m.n}>
                 {opensSection && <SectionHeading movement={m} />}
@@ -107,6 +139,7 @@ export function MovementList(props: MovementListProps) {
           })}
         </ol>
       );
+    }
     case 'summary':
       return (
         <div className="contents" style={numeralColumn(props.movements, 26, 12, true)}>
@@ -336,13 +369,15 @@ function ProgrammeRow({
         <button
           type="button"
           onClick={() => list.onPlay(m)}
-          className={`cursor-pointer text-left font-display text-[20px] font-medium ${
-            playing ? 'text-accent' : ''
-          } ${m.section ? 'pl-5' : ''}`}
+          className={`cursor-pointer text-left font-display text-[20px] ${
+            playing ? 'text-accent' : m.unnamed ? 'text-ink-2' : ''
+          } ${m.unnamed ? '' : 'font-medium'} ${m.section ? 'pl-5' : ''}`}
         >
           {/* The section heads its parts, so "Sequenz: a. Dies irae" reads "a. Dies irae" under it. */}
           <MovementName
             movement={m}
+            // The note above the list says which rows are Spotify's titles: they are the lighter ones.
+            tag={false}
             name={
               m.section && m.name.startsWith(`${m.section}: `)
                 ? m.name.slice(m.section.length + 2)
