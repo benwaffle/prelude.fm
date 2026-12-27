@@ -185,7 +185,7 @@ export type CrawlBatch = {
   settle(result: CrawlAlbumsResult): Promise<void>;
 };
 
-// A source of Spotify albums to crawl. The two below walk what MusicBrainz knows; a label or
+// A source of Spotify albums to crawl. The ones below walk what MusicBrainz knows; a label or
 // composer search walk (`label:"BIS"`, `artist:"Sibelius"`, paged through Spotify search and
 // recorded in `spotify_crawl` under a kind of its own) would implement the same interface and run
 // through `runCrawl` unchanged.
@@ -235,6 +235,22 @@ async function recordCrawl(rows: (typeof spotifyCrawl.$inferInsert)[]) {
     });
 }
 
+/** What to record for the albums read by following a link. */
+function linkRows(result: CrawlAlbumsResult, linked: Set<string>) {
+  const row = (subject: string, albumIds: string[], outcome: 'queued' | 'not_found') => ({
+    kind: 'mb_link' as const,
+    subject,
+    albumIds,
+    outcome,
+    requests: 0,
+    checkedAt: new Date(),
+  });
+  return [
+    ...result.read.map(({ requested, albumId }) => row(requested, [albumId], 'queued')),
+    ...result.missing.map((requested) => row(requested, [], 'not_found')),
+  ].filter(({ subject }) => linked.has(subject));
+}
+
 /**
  * (a) Spotify albums MusicBrainz links a release to that we don't hold: the cheapest source, since
  * the link also names the release, and twenty albums cost one request.
@@ -273,25 +289,7 @@ export function linkedAlbumWalk(): CrawlWalk {
         albumIds: wanted,
         spotifyRequests: 0,
         async settle(result) {
-          const now = new Date();
-          await recordCrawl([
-            ...result.read.map(({ requested, albumId }) => ({
-              kind: 'mb_link' as const,
-              subject: requested,
-              albumIds: [albumId],
-              outcome: 'queued' as const,
-              requests: 0,
-              checkedAt: now,
-            })),
-            ...result.missing.map((requested) => ({
-              kind: 'mb_link' as const,
-              subject: requested,
-              albumIds: [],
-              outcome: 'not_found' as const,
-              requests: 0,
-              checkedAt: now,
-            })),
-          ]);
+          await recordCrawl(linkRows(result, new Set(wanted)));
         },
       };
     },
@@ -305,6 +303,24 @@ export function isrcsToSearch(tracks: { isrc: string }[]): string[] {
   const isrcs = [...new Set(tracks.map((track) => normalizeIsrc(track.isrc)).filter(Boolean))];
   if (isrcs.length <= 1) return isrcs;
   return [isrcs[0], isrcs[Math.floor(isrcs.length / 2)]];
+}
+
+/** Of these releases, in order, the ones holding ISRCs: the rest have nothing to search by. */
+async function withIsrcs(
+  releases: { mbid: string; trackCount: number }[],
+): Promise<IsrcSearchCandidate[]> {
+  if (releases.length === 0) return [];
+  const tracks = await db.all<{ releaseMbid: string; isrc: string }>(sql`
+    select t.release_mbid as releaseMbid, min(i.isrc) as isrc
+      from mb_release_track t join mb_recording_isrc i on i.recording_mbid = t.recording_mbid
+     where t.release_mbid in (${jsonList(releases.map((row) => row.mbid))})
+     group by t.release_mbid, t.medium, t.position
+     order by t.release_mbid, t.medium, t.position`);
+  const byRelease = Map.groupBy(tracks, (track) => track.releaseMbid);
+  return releases.flatMap(({ mbid, trackCount }) => {
+    const isrcs = isrcsToSearch(byRelease.get(mbid) ?? []);
+    return isrcs.length > 0 ? [{ releaseMbid: mbid, isrcs, trackCount }] : [];
+  });
 }
 
 /**
@@ -331,26 +347,73 @@ export async function isrcSearchCandidates(
        order by r.mbid limit ${PAGE}`);
     if (page.length === 0) return { candidates, cursor, done: true };
 
-    const tracks = await db.all<{ releaseMbid: string; isrc: string }>(sql`
-      select t.release_mbid as releaseMbid, min(i.isrc) as isrc
-        from mb_release_track t join mb_recording_isrc i on i.recording_mbid = t.recording_mbid
-       where t.release_mbid in (${jsonList(page.map((row) => row.mbid))})
-       group by t.release_mbid, t.medium, t.position
-       order by t.release_mbid, t.medium, t.position`);
-    const byRelease = new Map<string, { isrc: string }[]>();
-    for (const track of tracks) {
-      byRelease.set(track.releaseMbid, [...(byRelease.get(track.releaseMbid) ?? []), track]);
-    }
-
-    for (const { mbid, trackCount } of page) {
-      cursor = mbid;
-      // A release without ISRCs has nothing to search by; it is passed over, not recorded.
-      const isrcs = isrcsToSearch(byRelease.get(mbid) ?? []);
-      if (isrcs.length > 0) candidates.push({ releaseMbid: mbid, isrcs, trackCount });
+    for (const candidate of await withIsrcs(page)) {
+      candidates.push(candidate);
+      cursor = candidate.releaseMbid;
       if (candidates.length >= limit) return { candidates, cursor, done: false };
     }
+    cursor = page[page.length - 1].mbid;
     if (page.length < PAGE) return { candidates, cursor, done: true };
   }
+}
+
+/** Finds the Spotify album of each release, by its ISRCs. */
+async function searchByIsrc(client: SpotifyCrawlClient, candidates: IsrcSearchCandidate[]) {
+  // An album of ours carrying every ISRC we would search by is this release; no search needed. One
+  // ISRC alone may only be a recording the two albums share.
+  const allIsrcs = candidates.flatMap((candidate) => candidate.isrcs);
+  const heldRows = await db.all<{ isrc: string; albumId: string }>(sql`
+    select distinct isrc, spotify_album_id as albumId from spotify_track
+     where isrc in (${jsonList(allIsrcs)})`);
+  const heldAlbums = new Map<string, string[]>();
+  for (const row of heldRows) {
+    heldAlbums.set(row.isrc, [...(heldAlbums.get(row.isrc) ?? []), row.albumId]);
+  }
+
+  const rows: (typeof spotifyCrawl.$inferInsert)[] = [];
+  const found = new Set<string>();
+  for (const { releaseMbid, isrcs, trackCount } of candidates) {
+    const held = (heldAlbums.get(isrcs[0]) ?? []).filter((album) =>
+      isrcs.every((isrc) => heldAlbums.get(isrc)?.includes(album)),
+    );
+    if (held.length > 0) {
+      rows.push({
+        kind: 'isrc_search',
+        subject: releaseMbid,
+        isrcs,
+        albumIds: held.sort(),
+        outcome: 'held',
+        requests: 0,
+      });
+      continue;
+    }
+    const searched: string[] = [];
+    let albums: string[] = [];
+    for (const isrc of isrcs) {
+      searched.push(isrc);
+      const hits = await client.searchTracksByIsrc(isrc);
+      const carrying = hits
+        .filter((hit) => normalizeIsrc(hit.external_ids?.isrc) === isrc && hit.album?.id)
+        .map((hit) => hit.album);
+      // The recording is on compilations too, about four albums a search. The release's own
+      // album is the one nearest its length.
+      const distance = (album: (typeof carrying)[number]) =>
+        Math.abs((album.total_tracks ?? Infinity) - trackCount);
+      carrying.sort((a, b) => distance(a) - distance(b) || a.id.localeCompare(b.id));
+      albums = carrying.slice(0, 1).map((album) => album.id);
+      if (albums.length > 0) break;
+    }
+    albums.forEach((album) => found.add(album));
+    rows.push({
+      kind: 'isrc_search',
+      subject: releaseMbid,
+      isrcs: searched,
+      albumIds: albums,
+      outcome: albums.length > 0 ? 'found' : 'not_found',
+      requests: searched.length,
+    });
+  }
+  return { rows, found };
 }
 
 /**
@@ -370,59 +433,8 @@ export function isrcSearchWalk(client: SpotifyCrawlClient): CrawlWalk {
       done = page.done;
       if (page.candidates.length === 0) return null;
 
-      // An ISRC already on a track we hold names an album we have; no search needed.
-      const allIsrcs = page.candidates.flatMap((candidate) => candidate.isrcs);
-      const heldRows = await db.all<{ isrc: string; albumId: string }>(sql`
-        select distinct isrc, spotify_album_id as albumId from spotify_track
-         where isrc in (${jsonList(allIsrcs)})`);
-      const heldAlbums = new Map<string, string[]>();
-      for (const row of heldRows) {
-        heldAlbums.set(row.isrc, [...(heldAlbums.get(row.isrc) ?? []), row.albumId]);
-      }
-
       const before = client.requests();
-      const rows: (typeof spotifyCrawl.$inferInsert)[] = [];
-      const found = new Set<string>();
-      for (const { releaseMbid, isrcs, trackCount } of page.candidates) {
-        const held = isrcs.flatMap((isrc) => heldAlbums.get(isrc) ?? []);
-        if (held.length > 0) {
-          rows.push({
-            kind: 'isrc_search',
-            subject: releaseMbid,
-            isrcs,
-            albumIds: [...new Set(held)].sort(),
-            outcome: 'held',
-            requests: 0,
-          });
-          continue;
-        }
-        const searched: string[] = [];
-        let albums: string[] = [];
-        for (const isrc of isrcs) {
-          searched.push(isrc);
-          const hits = await client.searchTracksByIsrc(isrc);
-          const carrying = hits
-            .filter((hit) => normalizeIsrc(hit.external_ids?.isrc) === isrc && hit.album?.id)
-            .map((hit) => hit.album);
-          // The recording is on compilations too, about four albums a search. The release's own
-          // album is the one nearest its length.
-          const distance = (album: (typeof carrying)[number]) =>
-            Math.abs((album.total_tracks ?? Infinity) - trackCount);
-          carrying.sort((a, b) => distance(a) - distance(b) || a.id.localeCompare(b.id));
-          albums = carrying.slice(0, 1).map((album) => album.id);
-          if (albums.length > 0) break;
-        }
-        albums.forEach((album) => found.add(album));
-        rows.push({
-          kind: 'isrc_search',
-          subject: releaseMbid,
-          isrcs: searched,
-          albumIds: albums,
-          outcome: albums.length > 0 ? 'found' : 'not_found',
-          requests: searched.length,
-        });
-      }
-
+      const { rows, found } = await searchByIsrc(client, page.candidates);
       const already = await heldOrQueued([...found]);
       return {
         subjects: page.candidates.length,
@@ -433,6 +445,54 @@ export function isrcSearchWalk(client: SpotifyCrawlClient): CrawlWalk {
           await recordCrawl(rows.map((row) => ({ ...row, checkedAt: now })));
         },
       };
+    },
+  };
+}
+
+/** A release to crawl, and the Spotify album MusicBrainz links it to, where it links one. */
+export type PlannedRelease = { releaseMbid: string; spotifyAlbumId: string | null };
+
+/** (c) A given list of releases, most wanted first: by their link, or else by ISRC search. */
+export function plannedWalk(client: SpotifyCrawlClient, plan: PlannedRelease[]): CrawlWalk {
+  let next = 0;
+  return {
+    name: 'plan',
+    submittedBy: `${CRAWL_SUBMITTER_PREFIX}plan`,
+    async next(limit) {
+      while (next < plan.length) {
+        const page = plan.slice(next, next + limit);
+        next += page.length;
+        const linked = page.flatMap(({ spotifyAlbumId }) => spotifyAlbumId ?? []);
+        const unlinked = page.filter((row) => !row.spotifyAlbumId).map((row) => row.releaseMbid);
+        const [asked, searchedBefore, counts] = await Promise.all([
+          crawled('mb_link', linked),
+          crawled('isrc_search', unlinked),
+          db.all<{ mbid: string; trackCount: number }>(sql`
+            select release_mbid as mbid, count(*) as trackCount from mb_release_track
+             where release_mbid in (${jsonList(unlinked)}) group by release_mbid`),
+        ]);
+        const before = client.requests();
+        const { rows, found } = await searchByIsrc(
+          client,
+          await withIsrcs(counts.filter(({ mbid }) => !searchedBefore.has(mbid))),
+        );
+        const wanted = [...new Set([...linked.filter((id) => !asked.has(id)), ...found])];
+        const held = await heldOrQueued(wanted);
+        const albumIds = wanted.filter((id) => !held.has(id));
+        if (albumIds.length === 0 && rows.length === 0) continue;
+        return {
+          subjects: page.length,
+          albumIds,
+          spotifyRequests: client.requests() - before,
+          async settle(result) {
+            await recordCrawl([
+              ...rows.map((row) => ({ ...row, checkedAt: new Date() })),
+              ...linkRows(result, new Set(linked)),
+            ]);
+          },
+        };
+      }
+      return null;
     },
   };
 }

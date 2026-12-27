@@ -232,20 +232,22 @@ test('linked albums are read in one batch, queued, and matched by the link', asy
 });
 
 test('releases without a link are searched by ISRC, and "not on Spotify" is kept', async () => {
-  // A track we hold already carries this release's ISRC: nothing to search.
+  // An album we hold already carries this release's ISRCs: nothing to search.
   await db.insert(schema.spotifyAlbum).values({
     spotifyId: 'held-album',
     title: 'Held',
     spotifyTrackTotal: 1,
   });
-  await db.insert(schema.spotifyTrack).values({
-    spotifyId: 'held-track',
-    title: 'Held',
-    trackNumber: 1,
-    durationMs: 1,
-    spotifyAlbumId: 'held-album',
-    isrc: 'GBHLD0000001',
-  });
+  await db.insert(schema.spotifyTrack).values(
+    [1, 2].map((trackNumber) => ({
+      spotifyId: `held-track-${trackNumber}`,
+      title: 'Held',
+      trackNumber,
+      durationMs: 1,
+      spotifyAlbumId: 'held-album',
+      isrc: `GBHLD000000${trackNumber}`,
+    })),
+  );
 
   const spotify = fakeSpotify();
   const { web, done } = run(crawl.isrcSearchWalk(spotify.client), spotify.client);
@@ -284,6 +286,28 @@ test('releases without a link are searched by ISRC, and "not on Spotify" is kept
   const again = fakeSpotify();
   await run(crawl.isrcSearchWalk(again.client), again.client).done;
   assert.deepEqual(again.calls, [], 'no release is searched twice');
+});
+
+test('a plan is crawled in its order, by link or else by ISRC', async () => {
+  const plan = [
+    { releaseMbid: 'release-search', spotifyAlbumId: null },
+    { releaseMbid: 'release-linked', spotifyAlbumId: LINKED },
+  ];
+  const spotify = fakeSpotify();
+  const progress = await run(crawl.plannedWalk(spotify.client, plan), spotify.client).done;
+  assert.equal(progress.stopped, null);
+  assert.equal(progress.subjects, 2);
+  assert.equal(progress.tracksMatched, 4);
+  assert.equal(spotify.calls[0], 'search GBSRC0000001');
+  const recorded = await db.select().from(schema.spotifyCrawl);
+  assert.deepEqual(recorded.map((row) => [row.kind, row.subject, row.outcome]).sort(), [
+    ['isrc_search', 'release-search', 'found'],
+    ['mb_link', LINKED, 'queued'],
+  ]);
+
+  const again = fakeSpotify();
+  await run(crawl.plannedWalk(again.client, plan), again.client).done;
+  assert.deepEqual(again.calls, [], 'a rerun has nothing left to ask');
 });
 
 test('albums a stopped crawl left queued are finished by the crawl, not the cron worker', async () => {

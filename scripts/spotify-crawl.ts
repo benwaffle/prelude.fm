@@ -1,24 +1,28 @@
-// Usage: pnpm spotify:crawl [all|resume|links|isrc|report] [--limit n] [--batch n] [--interval-ms n]
+// Usage: pnpm spotify:crawl [all|resume|links|isrc|plan|report] [--limit n] [--batch n] [--interval-ms n]
 //
 // Finds Spotify albums for the releases our MusicBrainz tables hold and runs each through the match
 // queue, cheapest source first:
 //   resume  albums an earlier crawl queued but did not finish
 //   links   Spotify albums MusicBrainz links a release to (twenty albums a request)
 //   isrc    releases with ISRCs but no Spotify link, found by Spotify search `isrc:`
+//   plan    the releases listed in --plan, in that order: a JSON array of
+//           { releaseMbid, spotifyAlbumId | null }
 //   all     resume, then links, then isrc (the default)
 //   report  what is left to crawl and what the crawl found; no Spotify requests
 //
 // Runs here, never on Vercel. Resumable: rerun the same command after a stop. Needs
 // TURSO_DATABASE_URL (+ TURSO_AUTH_TOKEN), SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET.
+import { readFileSync } from 'node:fs';
 import { defineScript, UsageError } from './lib/cli';
 import { retryDatabaseRequests } from './lib/retry-database';
 
-const STEPS = ['all', 'resume', 'links', 'isrc', 'report'] as const;
+const STEPS = ['all', 'resume', 'links', 'isrc', 'plan', 'report'] as const;
 
 defineScript(
   {
     options: {
       limit: { type: 'integer', min: 1 },
+      plan: { type: 'string' },
       batch: { type: 'integer', min: 1, default: 20 },
       'interval-ms': { type: 'integer', min: 0, default: 300 },
     },
@@ -30,6 +34,9 @@ defineScript(
     const step = (positionals[0] ?? 'all') as (typeof STEPS)[number];
     if (!STEPS.includes(step))
       throw new UsageError(`Unknown step ${step}; one of ${STEPS.join(', ')}`);
+
+    if ((step === 'plan') !== (options.plan !== undefined))
+      throw new UsageError('The plan step needs --plan <file>, and only it does');
 
     retryDatabaseRequests();
     const [{ db }, { sql }, crawl] = await Promise.all([
@@ -95,7 +102,12 @@ defineScript(
           ? [crawl.resumeWalk()]
           : step === 'links'
             ? [crawl.linkedAlbumWalk()]
-            : [crawl.isrcSearchWalk(client)];
+            : options.plan
+              ? [
+                  crawl.resumeWalk(),
+                  crawl.plannedWalk(client, JSON.parse(readFileSync(options.plan, 'utf8'))),
+                ]
+              : [crawl.isrcSearchWalk(client)];
 
     for (const walk of walks) {
       console.log(`\n${walk.name}:`);
@@ -108,7 +120,7 @@ defineScript(
         onBatch: (p) => {
           const minutes = p.elapsedMs / 60_000;
           console.log(
-            `  ${p.subjects} ${walk.name === 'isrc' ? 'releases' : 'albums'} · ` +
+            `  ${p.subjects} ${walk.name === 'isrc' || walk.name === 'plan' ? 'releases' : 'albums'} · ` +
               `${p.albumsRead} read, ${p.albumsMissing} not on Spotify · tracks ` +
               `${p.tracksMatched} ready, ${p.tracksUnresolved} unresolved, ` +
               `${p.tracksNotClassical} not classical, ${p.tracksFailed} failed · ${p.albumsInterrupted} albums interrupted · ` +
