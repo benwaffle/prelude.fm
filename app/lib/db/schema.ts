@@ -249,7 +249,10 @@ export const spotifyCrawl = sqliteTable(
     albumIds: text('album_ids', { mode: 'json' }).$type<string[]>().notNull(),
     // `queued`: read and queued. `found`: the search named albums, queued unless already held.
     // `held`: a track we hold already carries the ISRC, so nothing was searched.
-    outcome: text('outcome', { enum: ['queued', 'found', 'held', 'not_found'] }).notNull(),
+    // `soundtrack`: left out by its title.
+    outcome: text('outcome', {
+      enum: ['queued', 'found', 'held', 'not_found', 'soundtrack'],
+    }).notNull(),
     /** Spotify requests this row cost. */
     requests: integer('requests').notNull(),
     checkedAt: integer('checked_at', { mode: 'timestamp_ms' })

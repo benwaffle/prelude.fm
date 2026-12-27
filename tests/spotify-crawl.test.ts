@@ -356,6 +356,20 @@ test('of the albums carrying a recording, the one nearest the release is read', 
   );
 });
 
+test('a soundtrack album is recorded and read no further', async () => {
+  const spotify = fakeSpotify();
+  const { albums } = spotify.client;
+  spotify.client.albums = async (ids) =>
+    (await albums(ids)).map(
+      (album) => album && { ...album, name: 'Amadeus (Original Motion Picture Soundtrack)' },
+    );
+  const progress = await run(crawl.linkedAlbumWalk(), spotify.client).done;
+  assert.equal(progress.albumsRead, 0);
+  assert.equal((await db.select().from(schema.matchQueue)).length, 0);
+  const recorded = await db.select().from(schema.spotifyCrawl);
+  assert.equal(recorded.find((row) => row.subject === LINKED)?.outcome, 'soundtrack');
+});
+
 test('an album sharing only one recording with the release is not it', async () => {
   const spotify = fakeSpotify();
   const search = spotify.client.searchTracksByIsrc;

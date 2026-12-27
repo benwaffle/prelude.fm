@@ -11,6 +11,7 @@
 import type { Track } from '@spotify/web-api-ts-sdk';
 import { sql } from 'drizzle-orm';
 import { db } from './db';
+import { isSoundtrackAlbum } from './film-scores';
 import { jsonList } from './db/chunked';
 import { spotifyCrawl } from './db/schema';
 import { normalizeIsrc } from './isrc';
@@ -69,6 +70,8 @@ export type CrawlAlbumsResult = {
   read: { requested: string; albumId: string }[];
   /** IDs Spotify has no album for. */
   missing: string[];
+  /** Soundtrack albums, which the app leaves out: not read further. */
+  soundtracks: string[];
   processed: AlbumProcessResult[];
   /** Albums whose pass an error cut short; still queued. */
   interrupted: number;
@@ -93,6 +96,7 @@ export async function crawlAlbums(
   const result: CrawlAlbumsResult = {
     read: [],
     missing: [],
+    soundtracks: [],
     processed: [],
     interrupted: 0,
     stopped: null,
@@ -107,6 +111,10 @@ export async function crawlAlbums(
   for (const [index, album] of albums.entries()) {
     if (!album) {
       result.missing.push(unique[index]);
+      continue;
+    }
+    if (isSoundtrackAlbum({ spotifyAlbumId: album.id, title: album.name })) {
+      result.soundtracks.push(unique[index]);
       continue;
     }
     read.push(withDistinctTracks(album, await client.albumTrackIds(album.id)));
@@ -232,7 +240,11 @@ async function recordCrawl(rows: (typeof spotifyCrawl.$inferInsert)[]) {
 
 /** What to record for the albums read by following a link. */
 function linkRows(result: CrawlAlbumsResult, linked: Set<string>) {
-  const row = (subject: string, albumIds: string[], outcome: 'queued' | 'not_found') => ({
+  const row = (
+    subject: string,
+    albumIds: string[],
+    outcome: 'queued' | 'not_found' | 'soundtrack',
+  ) => ({
     kind: 'mb_link' as const,
     subject,
     albumIds,
@@ -243,6 +255,7 @@ function linkRows(result: CrawlAlbumsResult, linked: Set<string>) {
   return [
     ...result.read.map(({ requested, albumId }) => row(requested, [albumId], 'queued')),
     ...result.missing.map((requested) => row(requested, [], 'not_found')),
+    ...result.soundtracks.map((requested) => row(requested, [requested], 'soundtrack')),
   ].filter(({ subject }) => linked.has(subject));
 }
 
