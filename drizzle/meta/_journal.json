@@ -309,6 +309,13 @@
       "when": 1798331326781,
       "tag": "0043_composer_catalogue",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "6",
+      "when": 1798333237928,
+      "tag": "0044_work_versions",
+      "breakpoints": true
     }
   ]
 }

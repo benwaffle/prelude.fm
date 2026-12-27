@@ -405,6 +405,22 @@ export const mbWork = sqliteTable(
   ],
 );
 
+// What tells works of one title apart: MusicBrainz's note on it ("for viola, Rowland-Jones") and, for
+// an arrangement, the work it was made from. Only works with either have a row.
+export const mbWorkVersion = sqliteTable(
+  'mb_work_version',
+  {
+    workMbid: text('work_mbid').primaryKey(),
+    note: text('note'),
+    originalMbid: text('original_mbid'),
+  },
+  (table) => [
+    index('mb_work_version_original_idx')
+      .on(table.originalMbid)
+      .where(sql`original_mbid is not null`),
+  ],
+);
+
 export const mbWorkCatalogue = sqliteTable(
   'mb_work_catalogue',
   {

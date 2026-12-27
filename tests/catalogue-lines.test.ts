@@ -16,6 +16,7 @@ function lines(rows: [title: string, references: string[], recordings?: number][
         genre: null,
         movementCount: 0,
         recordingCount,
+        note: null,
         availability: recordingCount > 0 ? 'playable' : 'unmatched',
         inMusicBrainz: true,
       },
@@ -73,6 +74,23 @@ test('each work of an opus has its line; a piece of a work does not', () => {
       ['op. 55', 1],
       ['WoO 1', 0],
       ['WoO 2', 0],
+    ],
+  );
+});
+
+test('a number typed wrong in MusicBrainz gives way to the one in the title', () => {
+  assert.deepEqual(
+    shape([
+      ['Piano Concerto no. 1 in A minor, op. 15', ['op. 35']],
+      ['Romance for Cello, op. 35', ['op. 35']],
+      ['Suite, op. 21, no. 1', ['op. 21.1']],
+      ['Serenata, op. 54', ['op. 054']],
+    ]).map(([number, title]) => [number, title]),
+    [
+      ['op. 15', 'Piano Concerto no. 1 in A minor, op. 15'],
+      ['op. 21.1', 'Suite, op. 21, no. 1'],
+      ['op. 35', 'Romance for Cello, op. 35'],
+      ['op. 054', 'Serenata, op. 54'],
     ],
   );
 });

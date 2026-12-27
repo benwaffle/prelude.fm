@@ -24,6 +24,7 @@ const DUMP: Record<string, (string | number)[][]> = {
     [6, N, 0, 'lt-streaming', 'release', 'url', 'free streaming'],
     [7, N, 0, 'lt-artist-streaming', 'artist', 'url', 'free streaming'],
     [8, N, 0, 'lt-score', 'url', 'work', 'download for free'],
+    [9, N, 0, 'lt-arrangement', 'work', 'work', 'arrangement'],
   ],
   link_attribute_type: [
     [1, N, 1, 0, 'at-number', 'number'],
@@ -42,6 +43,7 @@ const DUMP: Record<string, (string | number)[][]> = {
     [16, 6, 2020, 1, N, N, N, N, 0, N, 'f'],
     [17, 7, N, N, N, N, N, N, 0, N, 'f'],
     [18, 8, N, N, N, N, N, N, 0, N, 'f'],
+    [19, 9, N, N, N, N, N, N, 0, N, 'f'],
   ],
   link_attribute: [[15, 2, N]],
   link_attribute_text_value: [[14, 1, 'BWV 1004']],
@@ -57,10 +59,10 @@ const DUMP: Record<string, (string | number)[][]> = {
     [3, 14, 2, 3, 0, N, 0],
   ],
   work: [
-    [1, 'work-partita', 'Partita no. 2 in D minor, BWV 1004', 1],
-    [2, 'work-chaconne', 'Partita no. 2: V. Chaconne', N],
-    [3, 'work-pop', 'A pop song', N],
-    [4, 'work-musical', 'A musical', N],
+    [1, 'work-partita', 'Partita no. 2 in D minor, BWV 1004', 1, ''],
+    [2, 'work-chaconne', 'Partita no. 2: V. Chaconne', N, 'for guitar'],
+    [3, 'work-pop', 'A pop song', N, ''],
+    [4, 'work-musical', 'A musical', N, ''],
   ],
   l_artist_work: [
     [1, 11, 1, 1, 0, N, 0],
@@ -69,6 +71,7 @@ const DUMP: Record<string, (string | number)[][]> = {
   l_work_work: [
     [1, 13, 1, 2, 0, N, 5],
     [2, 13, 4, 3, 0, N, 2],
+    [3, 19, 1, 2, 0, N, 0],
   ],
   l_url_work: [[1, 18, 3, 1, 0, N, 0]],
   l_artist_url: [[1, 17, 2, 4, 0, N, 0]],
@@ -222,6 +225,13 @@ test('selects catalogued composers, their works and the releases that perform th
       .all()
       .map((row) => ({ ...row })),
     [{ system: 'BWV', number: '1004' }],
+  );
+  assert.deepEqual(
+    local
+      .prepare('select * from mb_work_version')
+      .all()
+      .map((row) => ({ ...row })),
+    [{ work_mbid: 'work-chaconne', note: 'for guitar', original_mbid: 'work-partita' }],
   );
   assert.deepEqual(
     local

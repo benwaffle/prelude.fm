@@ -9,7 +9,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { isPerformingRole } from '@/lib/musicbrainz-credits';
 import { normalizeIsrc } from '@/lib/isrc';
-import { cataloguesOf, composerOf, imslpUrlOf, parentPartOf } from '@/lib/musicbrainz';
+import { cataloguesOf, composerOf, imslpUrlOf, originalOf, parentPartOf } from '@/lib/musicbrainz';
 import { splitCatalogueReference } from '@/lib/musicbrainz-catalogue';
 import type { MbRelation, MbWork } from '@/lib/musicbrainz-source';
 import CLASSICAL_COMPOSERS from '@/lib/classical-composers.json';
@@ -22,6 +22,7 @@ export const DUMP_TABLES = [
   'mb_artist',
   'mb_work',
   'mb_work_catalogue',
+  'mb_work_version',
   'mb_recording',
   'mb_recording_isrc',
   'mb_recording_work',
@@ -163,13 +164,17 @@ export async function selectClassical(options: SelectOptions) {
     }
   }
 
-  const works = new Map<number, { gid: string; title: string; type: string | null }>();
+  const works = new Map<
+    number,
+    { gid: string; title: string; type: string | null; note: string | null }
+  >();
   for await (const row of rawRows(dir, 'work')) {
     const type = intField(row, 3);
     works.set(Number(row[0]), {
       gid: row[1],
       title: field(row, 2)!,
       type: type === null ? null : (workTypes.get(type) ?? null),
+      note: field(row, 4) || null,
     });
   }
   log(`${time()} ${works.size} works read`);
@@ -190,16 +195,16 @@ export async function selectClassical(options: SelectOptions) {
 
   const parentsOf = new Map<number, { parent: number; order: number; id: number }[]>();
   const childrenOf = new Map<number, number[]>();
-  const arrangements = new Set<number>();
+  const originalsOf = new Map<number, { type: string; original: number }[]>();
   for await (const row of rawRows(dir, 'l_work_work')) {
     const type = linkTypes.get(linkType.get(Number(row[1])))?.name;
     const [entity0, entity1] = [Number(row[2]), Number(row[3])];
     if (type === 'parts') {
       push(parentsOf, entity1, { parent: entity0, order: Number(row[6]), id: Number(row[0]) });
       push(childrenOf, entity0, entity1);
-    } else if (type === 'arrangement') {
+    } else if (type === 'arrangement' || type === 'orchestration') {
       // entity1 is the arrangement ("arrangement of" entity0).
-      arrangements.add(entity1);
+      push(originalsOf, entity1, { type, original: entity0 });
     }
   }
   for (const parents of parentsOf.values()) parents.sort((a, b) => a.id - b.id);
@@ -224,7 +229,13 @@ export async function selectClassical(options: SelectOptions) {
         attributes: rel.attributes,
       });
     }
-    if (arrangements.has(id)) relations.push({ type: 'arrangement', direction: 'backward' });
+    for (const { type, original } of originalsOf.get(id) ?? []) {
+      relations.push({
+        type,
+        direction: 'backward',
+        work: { id: String(original), title: works.get(original)?.title ?? '' },
+      });
+    }
     for (const parent of parentsOf.get(id) ?? []) {
       const parentWork = works.get(parent.parent);
       if (!parentWork) continue;
@@ -520,6 +531,9 @@ export async function selectClassical(options: SelectOptions) {
       `insert or ignore into mb_work_catalogue (work_mbid, series_mbid, system, number,
         normalized_system, normalized_number) values (?, ?, ?, ?, ?, ?)`,
     );
+    const version = insert(
+      'insert into mb_work_version (work_mbid, note, original_mbid) values (?, ?, ?)',
+    );
     const composerOfWork = new Map<number, number>();
     for (const id of indexWorks) {
       const data = works.get(id)!;
@@ -541,6 +555,10 @@ export async function selectClassical(options: SelectOptions) {
         imslpUrlOf(mbWork),
         fetchedAt,
       );
+      const original = originalOf(mbWork);
+      if (data.note || original) {
+        version.run(data.gid, data.note, original ? workGid(Number(original)) : null);
+      }
       for (const reference of cataloguesOf(mbWork)) {
         const split = splitCatalogueReference(reference.system, reference.number);
         if (!split) continue;

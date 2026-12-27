@@ -1,0 +1,53 @@
+'use client';
+
+import type { ReactNode } from 'react';
+import { useServerQuery } from '@/lib/use-server-query';
+import { readWorkArrangements } from '../catalog/catalog-api';
+import { LoadFailure } from '../LoadFailure';
+import { Badge, RecordingTile } from './RecordingTile';
+
+/** Recordings of the work arranged for other forces; nothing at all when there are none. */
+export function Arrangements({
+  workId,
+  layout,
+  heading,
+}: {
+  workId: string;
+  layout: 'grid' | 'row';
+  heading: (count: number) => ReactNode;
+}) {
+  const query = useServerQuery(() => readWorkArrangements(workId), [workId]);
+  if (query.status === 'loading') return null;
+  if (query.status === 'error') {
+    return (
+      <LoadFailure
+        className="px-[26px] py-4 max-[900px]:px-4"
+        what="this work’s arrangements"
+        error={query.message}
+        onRetry={query.retry}
+      />
+    );
+  }
+  if (query.data.length === 0) return null;
+  const tiles = query.data.map((recording) => (
+    <RecordingTile
+      key={`${recording.workId} ${recording.recordingId}`}
+      workId={recording.workId}
+      recording={recording}
+      layout={layout}
+      badge={recording.version && <Badge>{recording.version}</Badge>}
+    />
+  ));
+  return (
+    <section>
+      {heading(query.data.length)}
+      {layout === 'row' ? (
+        tiles
+      ) : (
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-[22px] pt-[18px] pb-1 max-[900px]:grid-cols-[repeat(auto-fill,minmax(118px,1fr))] max-[900px]:gap-[14px]">
+          {tiles}
+        </div>
+      )}
+    </section>
+  );
+}

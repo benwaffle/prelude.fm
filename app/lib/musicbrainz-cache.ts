@@ -16,6 +16,7 @@ import {
   mbReleaseUrl,
   mbWork,
   mbWorkCatalogue,
+  mbWorkVersion,
   spotifyArtist,
 } from './db/schema';
 import { normalizeIsrc } from './isrc';
@@ -23,6 +24,7 @@ import {
   cataloguesOf,
   composerOf,
   imslpUrlOf,
+  originalOf,
   parentPartOf,
   spotifyArtistIdsOf,
   yearOf,
@@ -156,6 +158,15 @@ async function cacheWork(work: MbWork): Promise<{ parentMbid: string | null }> {
         .onConflictDoNothing(),
     );
   }
+  const version = { note: work.disambiguation || null, originalMbid: originalOf(work) };
+  statements.push(
+    version.note || version.originalMbid
+      ? db
+          .insert(mbWorkVersion)
+          .values({ workMbid: work.id, ...version })
+          .onConflictDoUpdate({ target: mbWorkVersion.workMbid, set: version })
+      : db.delete(mbWorkVersion).where(eq(mbWorkVersion.workMbid, work.id)),
+  );
   await db.batch([
     db.insert(mbWork).values(row).onConflictDoUpdate({ target: mbWork.mbid, set: row }),
     ...statements,

@@ -495,6 +495,54 @@ test('the detail of a work gathers every issue of it we can play', async () => {
   );
 });
 
+test('a work and its arrangement each list the other’s recordings, but not another composer’s', async () => {
+  const work = (mbid: string, composerMbid: string) => ({
+    mbid,
+    title: 'Sonata, arranged',
+    type: 'Sonata',
+    composerMbid,
+    detail: 'full' as const,
+  });
+  await db.insert(schema.mbWork).values([work('for-guitar', 'mozart'), work('reworked', 'haydn')]);
+  await db.insert(schema.mbWorkVersion).values([
+    // Linked movement by movement, as editors often do.
+    { workMbid: 'for-guitar', note: 'for guitar', originalMbid: 'part-ii' },
+    { workMbid: 'reworked', note: 'recomposed', originalMbid: 'sonata' },
+  ]);
+  for (const [n, workMbid] of ['for-guitar', 'reworked'].entries()) {
+    const isrc = `GBAAA000009${n}`;
+    await db.insert(schema.mbRecording).values({
+      mbid: `rec-${workMbid}`,
+      title: 'Sonata',
+      length: 60_000,
+      detail: 'full',
+    });
+    await db.insert(schema.mbRecordingWork).values({ recordingMbid: `rec-${workMbid}`, workMbid });
+    await db.insert(schema.spotifyTrack).values({
+      spotifyId: `track-${workMbid}`,
+      title: 'Sonata',
+      trackNumber: 8 + n,
+      discNumber: 1,
+      durationMs: 60_000,
+      popularity: 1,
+      spotifyAlbumId: 'album-1',
+      isrc,
+    });
+    await db.insert(schema.trackRecording).values({
+      spotifyTrackId: `track-${workMbid}`,
+      recordingMbid: `rec-${workMbid}`,
+      isrc,
+      matchedBy: 'isrc',
+    });
+  }
+
+  const { readArrangementRecordings } = await import('@/lib/musicbrainz-arrangements');
+  const versions = async (workMbid: string) =>
+    (await readArrangementRecordings(workMbid)).map((row) => [row.workId, row.version]);
+  assert.deepEqual(await versions('sonata'), [['for-guitar', 'for guitar']]);
+  assert.deepEqual(await versions('for-guitar'), [['sonata', 'the original']]);
+});
+
 test('asking for a work MusicBrainz cannot play returns nothing, not an empty card', async () => {
   const { getMusicBrainzWorkDetail } = await import('@/lib/musicbrainz-work-page');
   assert.equal(await getMusicBrainzWorkDetail('not-a-work', null, []), null);

@@ -52,6 +52,7 @@ export type MbWork = {
   id: string;
   title: string;
   type?: string | null;
+  disambiguation?: string | null;
   relations?: MbRelation[];
 };
 

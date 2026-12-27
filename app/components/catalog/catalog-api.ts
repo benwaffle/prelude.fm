@@ -1,4 +1,5 @@
 import type {
+  ArrangementRecording,
   CatalogComposer,
   CatalogLine,
   CatalogRecording,
@@ -25,3 +26,6 @@ export const readWorkRecordings = (workId: string) =>
   read<{ header: CatalogWorkHeader | null; recordings: CatalogRecording[] }>(
     `works/${encodeURIComponent(workId)}`,
   );
+
+export const readWorkArrangements = (workId: string) =>
+  read<ArrangementRecording[]>(`works/${encodeURIComponent(workId)}/arrangements`);

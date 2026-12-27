@@ -24,6 +24,7 @@ import { normalizeMetadataText } from '@/lib/classical-normalization';
 import { initialsOf } from '@/lib/prelude';
 import { Icon } from '../Icon';
 import { LoadFailure } from '../LoadFailure';
+import { Arrangements } from '../work/Arrangements';
 import { Badge, RecordingTile } from '../work/RecordingTile';
 import { Missing } from '../work/WorkText';
 import { readComposers, readComposerWorks, readWorkRecordings } from './catalog-api';
@@ -469,7 +470,11 @@ function lineMatcher(query: string): (line: CatalogLine) => boolean {
     .filter(Boolean);
   return (line) => {
     const text = searchable(
-      [line.system, line.number, ...worksOf(line).flatMap((w) => [w.title, w.catalog])].join(' '),
+      [
+        line.system,
+        line.number,
+        ...worksOf(line).flatMap((w) => [w.title, w.catalog, w.note]),
+      ].join(' '),
     );
     return words.every((word) => text.includes(` ${word}`));
   };
@@ -759,6 +764,7 @@ function WorkRow({
             , <span className="text-accent italic">“{w.nickname}”</span>
           </>
         )}
+        {w.note && <span className="block text-[13px] text-muted italic">{w.note}</span>}
         <span className="mt-[2px] flex items-baseline gap-2 font-meta text-[9.5px] tracking-[0.1em] text-muted uppercase">
           {[
             reference,
@@ -913,6 +919,16 @@ function RecordingPane({
             }
           />
         ))}
+        <Arrangements
+          workId={header.id}
+          layout="row"
+          heading={(count) => (
+            <h3 className="m-0 border-b border-rule px-[26px] pt-7 pb-[10px] font-display text-[18px] font-medium italic max-[900px]:px-4">
+              Arrangements and versions
+              <span className="ml-2 font-meta text-[10px] text-muted not-italic">{count}</span>
+            </h3>
+          )}
+        />
       </div>
     </div>
   );

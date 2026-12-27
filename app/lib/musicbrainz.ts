@@ -433,6 +433,17 @@ export function imslpUrlOf(work: MbWork): string | null {
   return null;
 }
 
+/** The work this one was arranged or orchestrated from. */
+export function originalOf(work: MbWork): string | null {
+  const relation = (work.relations ?? []).find(
+    (each) =>
+      (each.type === 'arrangement' || each.type === 'orchestration') &&
+      each.direction === 'backward' &&
+      each.work,
+  );
+  return relation?.work?.id ?? null;
+}
+
 export type MbWorkPart = MbWorkRef & { orderingKey: number | null };
 
 // MusicBrainz puts the position on the child's side, so a child fetch answers both without fetching

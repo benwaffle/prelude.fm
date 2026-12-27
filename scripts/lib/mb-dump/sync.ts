@@ -65,6 +65,12 @@ const CHILDREN: ChildTable[] = [
     ],
   },
   {
+    table: 'mb_work_version',
+    parent: 'work_mbid',
+    parentTable: 'mb_work',
+    columns: ['work_mbid', 'note', 'original_mbid'],
+  },
+  {
     table: 'mb_recording_isrc',
     parent: 'recording_mbid',
     parentTable: 'mb_recording',

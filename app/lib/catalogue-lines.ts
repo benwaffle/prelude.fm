@@ -86,6 +86,17 @@ function withinOpus(title: string, end: number): string | null {
   return /^,?\s*(?:no|nr|n°)\.?\s*(\d+)/iu.exec(title.slice(end))?.[1] ?? null;
 }
 
+// The number the title gives, when none it is filed under has a figure in common: MacDowell's
+// "Piano Concerto no. 1, op. 15" is filed as op. 35, and the title is nearly always the right one.
+function mistyped(title: string, system: string, filed: LineReference[]): string | null {
+  const figures = (number: string) => (number.match(/\d+/g) ?? []).map(Number);
+  const known = new Set(filed.flatMap((reference) => figures(reference.number)));
+  const mentions = mentionsIn(title, system);
+  return mentions.some((mention) => figures(mention.number).some((figure) => known.has(figure)))
+    ? null
+    : (mentions[0]?.number ?? null);
+}
+
 type Placed = { system: string; number: string; key: string; filed: boolean };
 
 export function catalogueLines(inputs: LineInput[]): CatalogLine[] {
@@ -148,7 +159,8 @@ export function catalogueLines(inputs: LineInput[]): CatalogLine[] {
     const best = own.reduce((left, right) =>
       agreement(right, own) > agreement(left, own) ? right : left,
     );
-    const line = placeAt(system, best.number, work.title ?? '', true);
+    const title = work.title ?? '';
+    const line = placeAt(system, mistyped(title, system, own) ?? best.number, title, true);
     placed.set(work.id, line);
     lineOfNumber.set(line.key, line);
   }

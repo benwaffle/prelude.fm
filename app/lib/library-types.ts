@@ -76,6 +76,8 @@ export interface CatalogWork {
    * ('unmatched'); or no recording is known ('unrecorded').
    */
   availability: 'playable' | 'unmatched' | 'unrecorded';
+  /** MusicBrainz's note telling it from works of the same title: "for viola, Rowland-Jones". */
+  note: string | null;
   /** False for a work of ours MusicBrainz lacks. */
   inMusicBrainz: boolean;
 }
@@ -93,6 +95,13 @@ export interface CatalogLine {
 export interface CatalogRecording extends RecordingSummary {
   /** Its playable tracks, so the page can count the reader's likes. */
   trackIds: string[];
+}
+
+/** A recording of an arrangement of the work, or of the work an arrangement was made from. */
+export interface ArrangementRecording extends RecordingSummary {
+  workId: string;
+  /** "for viola, Rowland-Jones"; null when neither a note nor a title tells it apart. */
+  version: string | null;
 }
 
 export interface CatalogWorkHeader {

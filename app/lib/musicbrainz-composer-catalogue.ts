@@ -3,12 +3,13 @@ import { asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { db } from './db';
 import { jsonList } from './db/chunked';
 import { heldWorkLinks } from './db/held-work-links';
-import { catalogComposer, mbArtist, spotifyArtist } from './db/schema';
+import { catalogComposer, mbArtist, mbWorkVersion, spotifyArtist } from './db/schema';
 import { readWorkCatalogue, readWorkNeighbourhood } from './db/work-tree-sql';
 import { filmScoreInputs } from './film-score-inputs';
 import { FILM_COMPOSERS, filmScoreReason } from './film-scores';
 import { catalogueLines, type LineReference } from './catalogue-lines';
 import type { CatalogComposer, CatalogLine, CatalogWork } from './library-types';
+import { versionNote } from './musicbrainz-arrangements';
 import { shapeHeldCatalogue, type HeldRelation } from './musicbrainz-catalogue-shape';
 import { indexWorks, resolveDisplayWork } from './musicbrainz-display-work';
 import { eraFor, lifespan, portraitOf, shortName, surname } from './prelude';
@@ -47,8 +48,12 @@ export async function readComposerCatalogue(composerMbid: string): Promise<Compo
   const seeds = sql`select mbid from mb_work where composer_mbid = ${composerMbid} union all select id from own_work where composer_mbid = ${composerMbid} and +mb_work_mbid is null`;
   const works = await readWorkNeighbourhood(seeds, db, { wholeTrees: true });
   const ids = jsonList(works.map((work) => work.mbid));
-  const [references, recorded, { links, filmScoreInputOf }] = await Promise.all([
+  const [references, versions, recorded, { links, filmScoreInputOf }] = await Promise.all([
     readWorkCatalogue(ids),
+    db
+      .select({ workMbid: mbWorkVersion.workMbid, note: mbWorkVersion.note })
+      .from(mbWorkVersion)
+      .where(sql`${mbWorkVersion.workMbid} in (${ids}) and ${mbWorkVersion.note} is not null`),
     // One row per recorded work, not per recording of it.
     db.all<{ workMbid: string }>(
       sql`select value as workMbid from (${ids}) where exists (select 1 from mb_recording_work rw where rw.work_mbid = value)`,
@@ -70,6 +75,7 @@ export async function readComposerCatalogue(composerMbid: string): Promise<Compo
   const holdings = new Map(
     shapeHeldCatalogue(relations, works, references).map((work) => [work.mbid, work.holdings]),
   );
+  const noteOf = new Map(versions.map((row) => [row.workMbid, versionNote(row.note)]));
   const recordedMbids = new Set(recorded.map((row) => row.workMbid));
   const partCounts = new Map<string, number>();
   for (const work of works) {
@@ -99,6 +105,7 @@ export async function readComposerCatalogue(composerMbid: string): Promise<Compo
       movementCount: partCounts.get(work.mbid) ?? 0,
       recordingCount: holdings.get(work.mbid)?.length ?? 0,
       availability: holdings.has(work.mbid) ? 'playable' : 'unrecorded',
+      note: noteOf.get(work.mbid) ?? null,
       inMusicBrainz: work.source === 'musicbrainz',
     };
     if (row.availability === 'unrecorded' && recordedMbids.has(node.mbid)) {
@@ -116,13 +123,13 @@ export async function readComposerCatalogue(composerMbid: string): Promise<Compo
     playable: listed.filter((work) => work.availability === 'playable').length,
     recordings: heldHere.size,
     // Film-score inputs read about three rows per held track.
-    rowsRead: works.length + references.length + recorded.length + links.length * 4,
+    rowsRead: works.length * 2 + references.length + recorded.length + links.length * 4,
   };
 }
 
 // Raise when the shape of the lines, or the rules that build them, change: a catalogue stored under
 // another version is built again rather than shown.
-const STORED_VERSION = 1;
+const STORED_VERSION = 2;
 
 type StoredLines = { version: number; lines: CatalogLine[] };
 
