@@ -155,18 +155,15 @@ export async function getSpotifyAlbumMetadata(albumId: string): Promise<SpotifyA
   return albumMetadataOf(await spotifyFetch<SpotifyAlbumResponse>(`/albums/${albumId}`));
 }
 
-export type SpotifyAlbumWithTrackIds = SpotifyAlbumMetadata & {
-  /** The first page of the album's tracks. */
-  trackIds: string[];
-  /** The album has more tracks than the first page holds. */
-  moreTracks: boolean;
-};
-
-/** Twenty albums a request. Null where Spotify has no album with that ID. */
+/**
+ * Twenty albums a request. Null where Spotify has no album with that ID. Their tracks are left out:
+ * here Spotify lists about one album in six with the track IDs of another edition, which
+ * `getSpotifyAlbumTrackIds` does not.
+ */
 export async function getSpotifyAlbumsByIds(
   albumIds: string[],
-): Promise<(SpotifyAlbumWithTrackIds | null)[]> {
-  const albums: (SpotifyAlbumWithTrackIds | null)[] = [];
+): Promise<(SpotifyAlbumMetadata | null)[]> {
+  const albums: (SpotifyAlbumMetadata | null)[] = [];
   for (let i = 0; i < albumIds.length; i += 20) {
     const batch = albumIds.slice(i, i + 20);
     const result = await spotifyFetch<{ albums: (SpotifyAlbumResponse | null)[] }>(
@@ -174,15 +171,7 @@ export async function getSpotifyAlbumsByIds(
     );
     for (const index of batch.keys()) {
       const found = result.albums[index];
-      albums.push(
-        found
-          ? {
-              ...albumMetadataOf(found),
-              trackIds: found.tracks.items.map((track) => track.id).filter(Boolean),
-              moreTracks: found.tracks.next !== null,
-            }
-          : null,
-      );
+      albums.push(found ? albumMetadataOf(found) : null);
     }
   }
   return albums;

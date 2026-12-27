@@ -6,7 +6,7 @@ import { createTestDatabase, resetTestDatabase, type TestDatabase } from './help
 import { fakeSource, release, workTree, artist } from './helpers/musicbrainz-fixtures';
 import type { MbRelease, MusicBrainzSource } from '../app/lib/musicbrainz-source';
 import type { SpotifyCrawlClient } from '../app/lib/spotify-crawl';
-import type { SpotifyAlbumWithTrackIds } from '../app/lib/spotify-app-client';
+import type { SpotifyAlbumMetadata } from '../app/lib/spotify-app-client';
 
 // The crawl reads each album once, queues it through the match queue, records every answer
 // Spotify gave (including "none"), and asks nothing twice.
@@ -79,7 +79,7 @@ const SPOTIFY_TRACKS: Record<string, Track[]> = {
   [SEARCHED]: [1, 2].map((p) => track(SEARCHED, p, `GBSRC000000${p}`)),
 };
 
-function spotifyAlbum(id: string): SpotifyAlbumWithTrackIds {
+function spotifyAlbum(id: string): SpotifyAlbumMetadata {
   return {
     id,
     name: 'Mozart: Piano Sonatas',
@@ -89,8 +89,6 @@ function spotifyAlbum(id: string): SpotifyAlbumWithTrackIds {
     images: [],
     total_tracks: 2,
     upc: id === SEARCHED ? RELEASES['release-search'].barcode : '999999',
-    trackIds: SPOTIFY_TRACKS[id].map((t) => t.id),
-    moreTracks: false,
   };
 }
 
@@ -191,8 +189,12 @@ test('linked albums are read in one batch, queued, and matched by the link', asy
   assert.equal(progress.albumsRead, 1);
   assert.equal(progress.albumsMissing, 1);
   assert.equal(progress.tracksMatched, 2);
-  assert.deepEqual(spotify.calls, [`albums ${LINKED},${DEAD}`, 'tracks 2']);
-  assert.equal(progress.spotifyRequests, 2, 'two albums and their tracks: two requests');
+  assert.deepEqual(spotify.calls, [
+    `albums ${LINKED},${DEAD}`,
+    `albumTrackIds ${LINKED}`,
+    'tracks 2',
+  ]);
+  assert.equal(progress.spotifyRequests, 3);
   assert.equal(progress.musicbrainzRequests, 0);
   assert.deepEqual(web.calls, [], 'the dump already holds the release');
 
@@ -259,6 +261,7 @@ test('releases without a link are searched by ISRC, and "not on Spotify" is kept
     'search GBABS0000002',
     'search GBSRC0000001',
     `albums ${SEARCHED}`,
+    `albumTrackIds ${SEARCHED}`,
     'tracks 2',
   ]);
   assert.equal(progress.tracksMatched, 2);
@@ -397,12 +400,13 @@ test('a dropped request leaves its album queued and the rest carry on', async ()
 
 test('a track Spotify lists twice on an album is queued and counted once', async () => {
   const spotify = fakeSpotify();
-  const albums = spotify.client.albums;
+  const { albums, albumTrackIds } = spotify.client;
   spotify.client.albums = async (ids) =>
-    (await albums(ids)).map(
-      (album) =>
-        album && { ...album, total_tracks: 3, trackIds: [...album.trackIds, album.trackIds[0]] },
-    );
+    (await albums(ids)).map((album) => album && { ...album, total_tracks: 3 });
+  spotify.client.albumTrackIds = async (id) => {
+    const trackIds = await albumTrackIds(id);
+    return [...trackIds, trackIds[0]];
+  };
   const progress = await run(crawl.linkedAlbumWalk(), spotify.client).done;
   assert.equal(progress.stopped, null);
   assert.equal(progress.tracksMatched, 2);
