@@ -179,7 +179,7 @@ export async function readComposerCatalogue(composerMbid: string): Promise<Compo
 
 // Raise when the shape of the lines, or the rules that build them, change: a catalogue stored under
 // another version is built again rather than shown.
-const STORED_VERSION = 4;
+const STORED_VERSION = 5;
 
 type StoredLines = { version: number; lines: CatalogLine[] };
 

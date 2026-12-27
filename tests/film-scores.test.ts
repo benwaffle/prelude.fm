@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import FILM_SCORE_WORKS from '../app/lib/film-score-works.json';
 import { filmScoreReason, isSoundtrackAlbum, type FilmScoreWork } from '../app/lib/film-scores';
 
 const ZIMMER = 'e6de1f3b-6484-491c-88dd-6d619f142abc';
@@ -27,6 +28,18 @@ test('a work by a film composer is a film score, wherever it is issued', () => {
     new Set(),
   );
   assert.match(reason ?? '', /MusicBrainz credits Hans Zimmer/);
+});
+
+test('a film score by a concert composer is left out, whoever plays it, and their concert works stay', () => {
+  const [score] = Object.entries(FILM_SCORE_WORKS).find(([, name]) => name.includes('Fog of War'))!;
+  const reasonFor = (mbid: string) =>
+    filmScoreReason(
+      { workMbids: [mbid], spotifyArtistIds: [], album: concertAlbum },
+      tree({ mbid, type: null, parentMbid: null, composerMbid: GLASS }),
+      new Set([mbid]),
+    );
+  assert.match(reasonFor(score) ?? '', /written for film/);
+  assert.equal(reasonFor('metamorphosis'), null);
 });
 
 test('Spotify crediting a film composer catches a cue MusicBrainz has not linked', () => {

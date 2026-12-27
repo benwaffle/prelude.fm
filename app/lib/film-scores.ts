@@ -1,9 +1,11 @@
 // Film and TV scores are not part of the catalogue (Ben's call). MusicBrainz has no consistent
 // film-score type, so the rule is reference data applied on read: it covers later imports and is
-// reversible here. Concert composers who also score films (Glass, Richter, Nyman, Kilar) are
-// deliberately not listed. Excluded tracks read as not classical with a reason, never hidden.
+// reversible here. Concert composers who also score films (Glass, Richter, Nyman, Kilar) are not
+// listed; their film scores are, one by one, in film-score-works.json. Excluded tracks read as not
+// classical with a reason, never hidden.
 
 import { classicalEvidenceFor, type ClassicalEvidenceWork } from './musicbrainz-classical-evidence';
+import FILM_SCORE_WORKS from './film-score-works.json';
 import { ancestry } from './musicbrainz-work-tree';
 
 type FilmComposer = {
@@ -145,6 +147,9 @@ export function filmScoreReason(
 ): string | null {
   for (const workMbid of track.workMbids) {
     for (const work of ancestry(workMbid, workByMbid)) {
+      if (work.mbid in FILM_SCORE_WORKS) {
+        return `${FILM_SCORE_REASON}: written for film, TV or a game (${FILM_SCORE_WORKS[work.mbid as keyof typeof FILM_SCORE_WORKS]})`;
+      }
       const composer = work.composerMbid && FILM_COMPOSER_BY_MBID.get(work.composerMbid);
       if (composer) {
         return `${FILM_SCORE_REASON}: MusicBrainz credits ${composer.name}, who writes for film and TV`;
