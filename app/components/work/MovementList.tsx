@@ -131,7 +131,7 @@ export function MovementList(props: MovementListProps) {
             <li className="pt-[10px] pb-[2px] font-display text-[14px] text-muted italic">
               {unmatched === programme.length
                 ? 'None of these tracks is matched to a movement yet'
-                : `${unmatched} of these ${programme.length} tracks ${unmatched === 1 ? 'is' : 'are'} not matched to a movement yet`}
+                : `${unmatched} of these ${programme.length} tracks, in lighter type, ${unmatched === 1 ? 'is' : 'are'} not matched to a movement yet`}
               : {unmatched === 1 ? 'it shows' : 'they show'} Spotify’s own track title
               {unmatched === 1 ? '' : 's'}, in album order.
             </li>
@@ -390,7 +390,7 @@ function ProgrammeRow({
           type="button"
           onClick={() => list.onPlay(m)}
           className={`cursor-pointer text-left font-display text-[20px] max-[900px]:text-[17px] ${
-            playing ? 'text-accent' : m.unnamed ? 'text-ink-2' : ''
+            playing ? 'text-accent' : ''
           } ${m.unnamed ? '' : 'font-medium'} ${m.section ? 'pl-5' : ''}`}
         >
           {/* The section heads its parts, so "Sequenz: a. Dies irae" reads "a. Dies irae" under it. */}

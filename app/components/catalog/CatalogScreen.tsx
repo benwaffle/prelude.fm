@@ -455,7 +455,15 @@ function ComposerPane({
               >
                 <ComposerFace
                   // Initials of the name as the row spells it, given name first.
-                  name={searching || unnamed(c) ? c.name : c.sort.split(', ').reverse().join(' ')}
+                  name={
+                    searching || unnamed(c)
+                      ? c.name
+                      : c.sort
+                          .split(', ')
+                          .reverse()
+                          .map((part) => part[0])
+                          .join(' ')
+                  }
                   image={c.image}
                 />
               </span>
@@ -625,7 +633,7 @@ function WorkPane({
         <div className="mt-[10px] flex flex-wrap gap-x-6 gap-y-1">
           <Fact k="Era" v={composer.era ?? '—'} />
           <Fact k="Works" v={loading ? '…' : workCount.toLocaleString()} />
-          <Fact k="Playable" v={String(composer.workCount ?? 'not counted')} />
+          <Fact k="Playable" v={composer.workCount?.toLocaleString('en') ?? 'not counted'} />
           <Fact k="Recordings" v={composer.recordingCount?.toLocaleString() ?? 'not counted'} />
         </div>
       </div>

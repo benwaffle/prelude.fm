@@ -89,7 +89,7 @@ export function DetailScreen({
   };
 
   return (
-    <main className="relative z-[1] mx-auto max-w-[1280px] overflow-hidden px-6 pb-[180px] max-[900px]:px-4 max-[900px]:pb-[132px]">
+    <main className="relative z-[1] mx-auto max-w-[1280px] overflow-x-clip px-6 pb-[180px] max-[900px]:px-4 max-[900px]:pb-[132px]">
       <Link
         href={listHref}
         className="mt-[22px] -mb-[6px] inline-flex items-center gap-[7px] font-meta text-[10px] tracking-[0.18em] text-muted uppercase no-underline transition-colors duration-150 hover:text-ink max-[900px]:mt-4 max-[900px]:-mb-1"
@@ -178,8 +178,8 @@ function Hero({
 }) {
   const first = playable(work.movements)[0];
   return (
-    <section className="relative grid animate-enter grid-cols-[320px_1fr] grid-rows-[auto_1fr] gap-x-12 gap-y-[34px] pt-12 pb-14 max-[900px]:grid-cols-[96px_minmax(0,1fr)] max-[900px]:gap-x-4 max-[900px]:gap-y-5 max-[900px]:pt-5 max-[900px]:pb-[30px]">
-      <div className="relative row-span-2 aspect-square self-start shadow-deep max-[900px]:row-span-1">
+    <section className="relative grid animate-enter grid-cols-[320px_1fr] grid-rows-[auto_1fr] gap-x-12 gap-y-[34px] pt-12 pb-8 max-[900px]:grid-cols-[96px_minmax(0,1fr)] max-[900px]:gap-x-4 max-[900px]:gap-y-5 max-[900px]:pt-5 max-[900px]:pb-[30px]">
+      <div className="relative row-span-2 aspect-square self-start shadow-deep min-[901px]:sticky min-[901px]:top-[88px] max-[900px]:row-span-1">
         <CoverArt src={work.cover} alt={work.album} className="block h-full w-full object-cover">
           <WorkPlate work={work} size="hero" />
         </CoverArt>

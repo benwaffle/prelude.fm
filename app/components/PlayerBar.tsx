@@ -88,7 +88,7 @@ export function PlayerBar() {
 
   return (
     <div
-      className={`relative grid grid-cols-[360px_minmax(0,1fr)_320px] items-center border-t px-7 max-[900px]:block max-[900px]:px-3 max-[900px]:py-2 ${
+      className={`relative grid grid-cols-[300px_minmax(0,1fr)_260px] items-center border-t px-7 max-[900px]:block max-[900px]:px-3 max-[900px]:py-2 ${
         // A phone has no room for a strip that only says nothing is playing.
         idle && isReady && !remote && queue.length === 0 && !showPicker ? 'max-[900px]:hidden' : ''
       } ${idle ? 'border-rule bg-paper-2 py-[9px] text-ink-2' : 'border-black/20 py-[12px]'}`}
@@ -236,7 +236,7 @@ export function PlayerBar() {
           <div className="relative z-[1] flex flex-col items-center gap-2 max-[900px]:hidden">
             <TransportButtons size="bar" tint={tint} />
 
-            <div className="flex w-full max-w-[760px] flex-col gap-1 max-[900px]:w-full">
+            <div className="flex w-full max-w-[900px] flex-col gap-1 max-[900px]:w-full">
               <SeamLabels programme={programme} />
               <WorkProgress key={programme.key} programme={programme} size="bar" />
             </div>
@@ -322,7 +322,7 @@ function BarCover({ programme }: { programme: Programme }) {
 function SeamLabels({ programme }: { programme: Programme }) {
   const { heard, movement, timeline } = programme;
   return (
-    <div className="relative flex font-meta text-[10.5px] tracking-[0.02em] max-[900px]:hidden">
+    <div className="relative flex font-display text-[13px] leading-[1.2] max-[900px]:hidden">
       {heard.map((m, i) => {
         // Numeral and name, cut to the movement's width; the narrowest get the tooltip only.
         const share = timeline.durations[i] / timeline.totalMs;
@@ -338,8 +338,8 @@ function SeamLabels({ programme }: { programme: Programme }) {
               opacity: m.liked || m.n === movement.n ? 1 : 0.7,
             }}
           >
-            {share >= 0.04 && m.liked && <span className="mr-1">♥</span>}
-            {share >= 0.04 && numeralPrefix(m.roman)} {share >= (m.roman ? 0.1 : 0.06) && m.name}
+            {share >= 0.05 && m.liked && <span className="mr-1 text-[9px]">♥</span>}
+            {share >= 0.03 && numeralPrefix(m.roman)} {share >= (m.roman ? 0.1 : 0.06) && m.name}
           </span>
         );
       })}

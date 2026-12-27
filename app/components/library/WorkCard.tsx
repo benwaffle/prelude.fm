@@ -153,9 +153,10 @@ export const WorkCard = memo(function WorkCard({
             {work.year && (
               <span className="font-display text-[13px] text-muted italic">{work.year}</span>
             )}
-          </div>
-          <div className="mt-[5px] empty:hidden">
-            <GapNotes work={work} />
+            {/* Beside the performer; its own line once opened. */}
+            <span className="empty:hidden has-[details[open]]:basis-full">
+              <GapNotes work={work} />
+            </span>
           </div>
         </div>
 

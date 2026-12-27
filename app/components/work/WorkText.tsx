@@ -21,10 +21,13 @@ export function Missing({
   );
 }
 
+// "RV 484", "op. 8", "no. 4": a number stays on the line of the word that names it.
+const unbroken = (title: string) => title.replace(/(\b\p{L}{1,4}\.?) (?=\d)/gu, '$1\u00a0');
+
 export function WorkTitle({ work }: { work: Pick<LibraryWork, 'title' | 'nickname'> }) {
   return (
     <>
-      {work.title ?? <Missing>title</Missing>}
+      {work.title ? unbroken(work.title) : <Missing>title</Missing>}
       {work.nickname && (
         <>
           , <span className="text-accent italic">“{work.nickname}”</span>
