@@ -58,7 +58,9 @@ async function worksByComposer(
   const fullest = new Map<string, (typeof works)[number]>();
   const tracksByWork = new Map<string, Set<string>>();
   for (const card of works) {
-    if (!card.workId || card.workId === excludeWorkMbid) continue;
+    // A medley's track is on a card for each piece it quotes, whoever wrote it.
+    if (!card.workId || card.workId === excludeWorkMbid || card.composerId !== composerMbid)
+      continue;
     const tracks = tracksByWork.get(card.workId) ?? new Set<string>();
     for (const movement of card.movements) if (movement.trackId) tracks.add(movement.trackId);
     tracksByWork.set(card.workId, tracks);
