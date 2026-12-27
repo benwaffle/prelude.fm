@@ -17,15 +17,18 @@ import { useServerQuery, type ServerQuery } from '@/lib/use-server-query';
 import { useNavSearch } from '../AppShell';
 import { sectionsByForm, sectionsByNumber } from '@/lib/catalogue-sections';
 import { normalizeMetadataText } from '@/lib/classical-normalization';
-import { creditedAs, initialsOf } from '@/lib/prelude';
+import { creditedAs, initialsOf, playable, queueFrom } from '@/lib/prelude';
+import { usePlayerActions } from '@/lib/spotify-player-context';
 import { Icon } from '../Icon';
 import { LoadFailure } from '../LoadFailure';
 import { Arrangements } from '../work/Arrangements';
+import { MovementList } from '../work/MovementList';
 import { Badge, RecordingTile } from '../work/RecordingTile';
 import { Missing } from '../work/WorkText';
 import {
   readComposers,
   readComposerWorks,
+  readWorkPage,
   readWorkRecordings,
   searchComposers,
   searchWorks,
@@ -407,7 +410,7 @@ function ComposerPane({
         </Link>
       </PaneHead>
       {!searching && groups.length > 1 && (
-        <div className="sticky top-[38px] z-[2] flex h-[28px] items-center justify-between border-b border-rule bg-paper px-[18px] font-meta text-[10px] text-muted max-[900px]:static max-[900px]:h-[40px] max-[900px]:justify-start max-[900px]:gap-x-[18px] max-[900px]:overflow-x-auto max-[900px]:px-4 max-[900px]:text-[13px] max-[900px]:[mask-image:linear-gradient(to_right,#000_calc(100%-56px),transparent)]">
+        <div className="sticky top-[38px] z-[2] flex h-[28px] items-center justify-between border-b border-rule bg-paper px-[18px] font-meta text-[11px] text-ink-2 max-[900px]:static max-[900px]:h-[40px] max-[900px]:justify-start max-[900px]:gap-x-[18px] max-[900px]:overflow-x-auto max-[900px]:px-4 max-[900px]:text-[13px] max-[900px]:[mask-image:linear-gradient(to_right,#000_calc(100%-56px),transparent)]">
           {groups.map(
             (g, i) =>
               // A to Z once each: an accented surname can open a second group for its letter.
@@ -1005,21 +1008,26 @@ function RecordingPane({
               : 'We have no Spotify track of this work that we count as classical.'}
           </PaneEmpty>
         )}
-        {recordings.map((r) => (
-          <RecordingTile
-            key={r.recordingId}
-            workId={header.id}
-            recording={r}
-            layout="row"
-            liked={r.liked}
-            badge={
-              r.recordingId === mostLiked ? (
-                <Badge>Your reference</Badge>
-              ) : earliest?.recordingId === r.recordingId ? (
-                <Badge>Earliest</Badge>
-              ) : null
-            }
-          />
+        {recordings.map((r, i) => (
+          <Fragment key={r.recordingId}>
+            <RecordingTile
+              workId={header.id}
+              recording={r}
+              layout="row"
+              liked={r.liked}
+              badge={
+                r.recordingId === mostLiked ? (
+                  <Badge>Your reference</Badge>
+                ) : earliest?.recordingId === r.recordingId ? (
+                  <Badge>Earliest</Badge>
+                ) : null
+              }
+            />
+            {/* The first row's movements, so the pane can be heard and read without leaving it. */}
+            {i === 0 && !r.unmatched && (
+              <RecordingProgramme workId={header.id} recordingId={r.recordingId} />
+            )}
+          </Fragment>
         ))}
         <Arrangements
           workId={header.id}
@@ -1032,6 +1040,52 @@ function RecordingPane({
           )}
         />
       </div>
+    </div>
+  );
+}
+
+const PROGRAMME_ROWS = 8;
+
+/** What the recording in the row above plays, with a way to start it. */
+function RecordingProgramme({ workId, recordingId }: { workId: string; recordingId: string }) {
+  const { rememberWork } = useLibrary();
+  const { play } = usePlayerActions();
+  const [all, setAll] = useState(false);
+  const page = useServerQuery(() => readWorkPage(workId, recordingId), [workId, recordingId]);
+  if (page.status !== 'ready' || !page.data) return null;
+  const { work } = page.data;
+  const first = playable(work.movements)[0];
+  const shown = all ? work.movements : work.movements.slice(0, PROGRAMME_ROWS);
+  return (
+    <div className="border-b border-rule bg-paper-2/50 px-[26px] pt-3 pb-4 max-[900px]:px-4">
+      <div className="mb-2 flex items-center gap-4">
+        {first && (
+          <button
+            type="button"
+            onClick={() => {
+              rememberWork(work);
+              play(queueFrom(work.movements, first));
+            }}
+            className="inline-flex cursor-pointer items-center gap-[8px] rounded-[2px] bg-ink py-[7px] pr-[13px] pl-[11px] font-meta text-[9.5px] tracking-[0.18em] text-paper uppercase transition-colors duration-150 hover:bg-accent active:scale-95"
+          >
+            <Icon name="play" size={11} />
+            Play
+          </button>
+        )}
+        <span className="font-display text-[13px] text-muted italic">on this recording</span>
+      </div>
+      <div className="flex min-w-0 flex-col">
+        <MovementList variant="summary" movements={shown} />
+      </div>
+      {shown.length < work.movements.length && (
+        <button
+          type="button"
+          onClick={() => setAll(true)}
+          className="mt-2 cursor-pointer pl-[38px] font-meta text-[10px] tracking-[0.12em] text-muted uppercase hover:text-ink"
+        >
+          + {work.movements.length - shown.length} more
+        </button>
+      )}
     </div>
   );
 }

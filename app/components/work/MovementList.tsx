@@ -194,7 +194,7 @@ export function MovementList(props: MovementListProps) {
           {props.movements.map((m) => {
             const current = m.trackId !== null && m.trackId === props.playingTrackId;
             return (
-              <li key={m.n} className="border-b border-white/15">
+              <li key={m.n} aria-current={current} className="border-b border-white/15">
                 <button
                   type="button"
                   onClick={() => props.onPlay(m)}
@@ -390,8 +390,8 @@ function ProgrammeRow({
           type="button"
           onClick={() => list.onPlay(m)}
           className={`cursor-pointer text-left font-display text-[20px] max-[900px]:text-[17px] ${
-            playing ? 'text-accent' : ''
-          } ${m.unnamed ? '' : 'font-medium'} ${m.section ? 'pl-5' : ''}`}
+            playing ? 'text-accent' : m.unnamed ? 'text-ink-2' : ''
+          } ${m.unnamed ? '' : 'font-semibold'} ${m.section ? 'pl-5' : ''}`}
         >
           {/* The section heads its parts, so "Sequenz: a. Dies irae" reads "a. Dies irae" under it. */}
           <MovementName

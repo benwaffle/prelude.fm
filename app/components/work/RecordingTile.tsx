@@ -79,7 +79,7 @@ export function RecordingTile({
           </span>
         )}
         <span className="mt-1 flex flex-wrap items-baseline gap-x-[9px] gap-y-1 font-meta text-[9.5px] tracking-[0.12em] text-muted uppercase">
-          <span className="truncate text-ink-2">{r.album}</span>
+          <span className="line-clamp-2 text-ink-2">{r.album}</span>
         </span>
       </span>
 

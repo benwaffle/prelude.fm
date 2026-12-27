@@ -335,11 +335,11 @@ function SeamLabels({ programme }: { programme: Programme }) {
             title={[numeralPrefix(m.roman), m.name].filter(Boolean).join(' ')}
             style={{
               width: `${share * 100}%`,
-              opacity: m.liked || m.n === movement.n ? 1 : 0.7,
+              opacity: m.liked || m.n === movement.n ? 1 : 0.8,
             }}
           >
             {share >= 0.05 && m.liked && <span className="mr-1 text-[9px]">♥</span>}
-            {share >= 0.03 && numeralPrefix(m.roman)} {share >= (m.roman ? 0.1 : 0.06) && m.name}
+            {share >= 0.03 && numeralPrefix(m.roman)} {share >= (m.roman ? 0.07 : 0.05) && m.name}
           </span>
         );
       })}

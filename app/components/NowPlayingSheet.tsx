@@ -143,8 +143,22 @@ export function NowPlayingSheet({
 
         {programme.heard.length > 1 && (
           <div className="mt-8">
-            <div className="mb-2 font-meta text-[10px] tracking-[0.2em] uppercase opacity-60">
-              Movements
+            <div className="mb-2 flex items-baseline justify-between font-meta text-[10px] tracking-[0.2em] uppercase">
+              <span className="opacity-60">Movements</span>
+              {/* Where the music is in the work, and a way down to that row of a long list. */}
+              <button
+                type="button"
+                onClick={(e) =>
+                  e.currentTarget
+                    .closest('[role=dialog]')
+                    ?.querySelector('[aria-current=true]')
+                    ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+                }
+                className="-my-3 cursor-pointer py-3 tracking-[0.2em] uppercase opacity-80"
+              >
+                Playing {programme.heard.findIndex((m) => m.n === movement.n) + 1} of{' '}
+                {programme.heard.length} ↓
+              </button>
             </div>
             <MovementList
               variant="sheet"

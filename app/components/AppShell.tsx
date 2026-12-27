@@ -81,7 +81,7 @@ function sectionFor(place: string): {
   placeholder: string;
 } {
   return place.startsWith('/catalog')
-    ? { current: 'catalogue', placeholder: 'Composer, work, catalogue no.…' }
+    ? { current: 'catalogue', placeholder: 'Composer, work or catalogue number' }
     : { current: 'library', placeholder: 'Search your library…' };
 }
 

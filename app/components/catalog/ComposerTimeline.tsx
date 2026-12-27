@@ -212,7 +212,7 @@ function LifeRow({
     >
       <span className="flex min-w-0 items-baseline gap-2 max-[900px]:flex-col max-[900px]:gap-[3px]">
         <span
-          className={`max-w-full min-w-0 truncate font-display text-[15px] leading-none ${mine ? 'font-bold' : ''}`}
+          className={`max-w-full min-w-0 truncate font-display text-[15px] leading-none max-[900px]:text-[13.5px] ${mine ? 'font-bold' : ''}`}
         >
           {c.name}
         </span>
