@@ -11,10 +11,6 @@ import type {
   CatalogWorkHeader,
 } from '@/lib/library-types';
 import {
-  getMusicBrainzCatalogComposers,
-  getMusicBrainzCatalogRecordings,
-  getMusicBrainzCatalogWorkHeader,
-  getMusicBrainzCatalogWorks,
   searchCatalogComposers,
   searchMusicBrainzWorks,
   type WorkSearchHit,
@@ -30,6 +26,7 @@ import { Icon } from '../Icon';
 import { LoadFailure } from '../LoadFailure';
 import { Badge, RecordingTile } from '../work/RecordingTile';
 import { Missing } from '../work/WorkText';
+import { readComposers, readComposerWorks, readWorkRecordings } from './catalog-api';
 import { catalogHref, parseCatalogUrl } from './catalog-url';
 
 const SEARCH_DELAY_MS = 180;
@@ -38,43 +35,24 @@ const NO_LINES: CatalogLine[] = [];
 
 export function CatalogScreen() {
   const { likedTrackIds } = useLibrary();
-  const { query } = useNavSearch();
+  const { query, setQuery } = useNavSearch();
   const router = useRouter();
   const url = parseCatalogUrl(useSearchParams());
   const { level } = url;
 
-  const composers = useServerQuery(getMusicBrainzCatalogComposers, []);
+  const composers = useServerQuery(readComposers, []);
   const composerData = composers.status === 'ready' ? composers.data : null;
   const composerList = useMemo(() => composerData?.composers ?? [], [composerData]);
   const composerId = url.composerId ?? composerList[0]?.id ?? null;
 
-  const works = useServerQuery(composerId ? () => getMusicBrainzCatalogWorks(composerId) : null, [
+  const works = useServerQuery(composerId ? () => readComposerWorks(composerId) : null, [
     composerId,
   ]);
   const lines = works.status === 'ready' ? works.data.lines : NO_LINES;
   const firstPlayable = lines.find((line) => line.work.availability === 'playable') ?? lines[0];
   const workId = url.workId ?? firstPlayable?.work.id ?? null;
 
-  const recordings = useServerQuery(
-    workId
-      ? () =>
-          // The liked set only changes badges, so it's read when the work changes, not on every
-          // heart.
-          Promise.all([
-            getMusicBrainzCatalogWorkHeader(workId),
-            getMusicBrainzCatalogRecordings(workId, Array.from(likedTrackIds)),
-          ])
-      : null,
-    [workId],
-  );
-
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return composerList;
-    return composerList.filter(
-      (c) => c.name.toLowerCase().includes(q) || (c.era ?? '').toLowerCase().includes(q),
-    );
-  }, [composerList, query]);
+  const recordings = useServerQuery(workId ? () => readWorkRecordings(workId) : null, [workId]);
 
   // Searched on the server: a work's card loads one catalogue reference, but the search must reach
   // all of them (L 413 finds Kk. 9).
@@ -89,6 +67,22 @@ export function CatalogScreen() {
     searched.length >= 2 ? () => searchCatalogComposers(searched) : null,
     [searched],
   );
+
+  const searching = trimmed.length >= 2;
+  const settled = searched === trimmed;
+  // One list of composers: the pane's own, plus any found by name with nothing playable.
+  const found = settled && composerHits.status === 'ready' ? composerHits.data : null;
+  const matching = useMemo(() => {
+    const q = trimmed.toLowerCase();
+    if (!q) return composerList;
+    const listed = composerList.filter(
+      (c) => c.name.toLowerCase().includes(q) || (c.era ?? '').toLowerCase().includes(q),
+    );
+    const ids = new Set(listed.map((c) => c.id));
+    return [...listed, ...(found ?? []).filter((c) => !ids.has(c.id))].sort(
+      (left, right) => (right.recordingCount ?? -1) - (left.recordingCount ?? -1),
+    );
+  }, [composerList, trimmed, found]);
 
   // Counted afresh with the works, and found even when the list doesn't hold the composer.
   const composer =
@@ -106,14 +100,23 @@ export function CatalogScreen() {
     shownLevel.current = level;
   }, [level]);
 
+  // The results are at the top, wherever the page was scrolled when the search was typed.
+  useEffect(() => {
+    if (searching) window.scrollTo(0, 0);
+  }, [searching]);
+
   const go = (href: string) => {
     leftAt.current[level] = window.scrollY;
     router.push(href, { scroll: false });
+    // Picking a result ends the search, so what was picked isn't under a page of results.
+    setQuery('');
   };
 
   return (
     <div className="relative z-[1] flex min-h-screen flex-col pb-[var(--player-h)] max-[900px]:pb-[calc(var(--player-h)+24px)]">
-      <div className="hidden items-center gap-2 border-b border-rule bg-paper-2 px-5 py-[10px] font-meta text-[10px] tracking-[0.14em] text-muted uppercase max-[900px]:flex">
+      <div
+        className={`hidden items-center gap-2 border-b border-rule bg-paper-2 px-5 py-[10px] font-meta text-[10px] tracking-[0.14em] text-muted uppercase ${searching ? '' : 'max-[900px]:flex'}`}
+      >
         {level > 0 ? (
           <Link
             href={level === 1 ? catalogHref(null) : catalogHref(composerId)}
@@ -134,21 +137,22 @@ export function CatalogScreen() {
         )}
       </div>
 
-      {trimmed.length >= 2 && (
-        <SearchResults
+      {searching && (
+        <WorkResults
+          key={trimmed}
           query={trimmed}
-          hits={searched === trimmed ? hits : { status: 'loading' }}
-          composers={
-            searched === trimmed && composerHits.status === 'ready' ? composerHits.data : []
-          }
+          hits={settled ? hits : { status: 'loading' }}
+          // A composer's name matches works' titles too, and the composer is what was asked for;
+          // but "Goldberg" is the variations before it is a composer with nothing to play.
+          underComposers={matching.some((c) => c.workCount)}
           onPick={(hit) => go(catalogHref(hit.composerId, hit.workId))}
-          onPickComposer={(c) => go(catalogHref(c.id))}
         />
       )}
 
       <div className="grid flex-1 grid-cols-[264px_340px_minmax(0,1fr)] max-[900px]:grid-cols-[minmax(0,1fr)]">
         <ComposerPane
-          list={filtered}
+          list={matching}
+          searching={trimmed !== ''}
           summary={composerData}
           failure={
             composers.status === 'error' && (
@@ -162,7 +166,8 @@ export function CatalogScreen() {
           }
           selectedId={composerId}
           onSelect={(c) => go(catalogHref(c.id))}
-          hidden={level !== 0}
+          // On a phone a search shows its composers whatever page it was typed on.
+          hidden={searching ? matching.length === 0 : level !== 0}
         />
         <WorkPane
           key={composerId}
@@ -182,9 +187,18 @@ export function CatalogScreen() {
           selectedId={workId}
           linkedId={url.workId}
           onSelect={(w) => go(catalogHref(composerId, w.id))}
-          hidden={level !== 1}
+          hidden={searching || level !== 1}
         />
-        <RecordingPane query={recordings} hidden={level !== 2} />
+        <RecordingPane
+          query={recordings}
+          known={
+            work?.title
+              ? { ...work, title: work.title, composerName: composer?.name ?? null }
+              : null
+          }
+          likedTrackIds={likedTrackIds}
+          hidden={searching || level !== 2}
+        />
       </div>
     </div>
   );
@@ -201,81 +215,72 @@ function useSettled<T>(value: T, delayMs: number): T {
 
 const PANE_FAILURE = 'px-[18px] py-4 font-display text-[14px] text-accent italic';
 
-function SearchResults({
+function WorkResults({
   query,
   hits: found,
-  composers,
+  underComposers,
   onPick,
-  onPickComposer,
 }: {
   query: string;
   hits: ServerQuery<WorkSearchHit[]>;
-  composers: CatalogComposer[];
+  underComposers: boolean;
   onPick: (hit: WorkSearchHit) => void;
-  onPickComposer: (composer: CatalogComposer) => void;
 }) {
+  const [opened, setOpened] = useState(false);
   const hits = found.status === 'ready' ? found.data : [];
+  const works = `${hits.length} work${hits.length === 1 ? '' : 's'} matching “${query}”`;
+  if (underComposers && found.status !== 'error' && hits.length === 0) return null;
+  const open = opened || !underComposers;
   return (
     <div className="border-b border-rule bg-paper-2 px-5 py-3">
-      {composers.length > 0 && (
-        <div className="mb-3 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-          <span className="font-meta text-[9.5px] tracking-[0.2em] text-muted uppercase">
-            Composers
-          </span>
-          {composers.map((c) => (
+      {underComposers && hits.length > 0 ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpened(!opened)}
+          className="cursor-pointer font-meta text-[9.5px] tracking-[0.2em] text-ink-2 uppercase"
+        >
+          {open ? 'Hide' : 'Show'} {works}
+        </button>
+      ) : (
+        <div className="font-meta text-[9.5px] tracking-[0.2em] text-muted uppercase">
+          {found.status === 'loading'
+            ? `Searching for “${query}”…`
+            : found.status === 'error'
+              ? `Search failed: ${found.message}`
+              : hits.length > 0
+                ? works
+                : `Nothing matching “${query}”`}
+        </div>
+      )}
+      {open && hits.length > 0 && (
+        <div className="mt-2 flex flex-col">
+          {hits.map((hit) => (
             <button
-              key={c.id}
+              key={hit.workId}
               type="button"
-              onClick={() => onPickComposer(c)}
-              className="cursor-pointer text-left text-[13px] text-ink"
+              onClick={() => onPick(hit)}
+              className="flex cursor-pointer items-baseline gap-3 border-b border-rule/40 py-[6px] text-left last:border-b-0"
             >
-              {c.name}
-              <span className="font-meta text-[10px] text-muted">
-                {' '}
-                {c.years || 'dates unknown'} ·{' '}
-                {c.workCount === null
-                  ? 'not counted yet'
-                  : `${c.workCount}w · ${c.recordingCount}r`}
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13px] text-ink">
+                  {hit.title ?? <Uncached />}
+                  {hit.nickname && <span className="text-muted"> “{hit.nickname}”</span>}
+                </span>
+                <span className="block truncate font-meta text-[10px] text-muted">
+                  {hit.composerName}
+                  {hit.references.length > 0 && <> · {hit.references.join(' · ')}</>}
+                </span>
+              </span>
+              <span className="shrink-0 font-meta text-[10px] text-muted tabular-nums">
+                {hit.recordingCount === 0
+                  ? 'no recordings'
+                  : `${hit.recordingCount} recording${hit.recordingCount === 1 ? '' : 's'}`}
               </span>
             </button>
           ))}
         </div>
       )}
-      <div className="mb-2 font-meta text-[9.5px] tracking-[0.2em] text-muted uppercase">
-        {found.status === 'loading'
-          ? `Searching for “${query}”…`
-          : found.status === 'error'
-            ? `Search failed: ${found.message}`
-            : hits.length > 0
-              ? `${hits.length} work${hits.length === 1 ? '' : 's'} matching “${query}”`
-              : `Nothing matching “${query}”`}
-      </div>
-      <div className="flex flex-col">
-        {hits.map((hit) => (
-          <button
-            key={hit.workId}
-            type="button"
-            onClick={() => onPick(hit)}
-            className="flex cursor-pointer items-baseline gap-3 border-b border-rule/40 py-[6px] text-left last:border-b-0"
-          >
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13px] text-ink">
-                {hit.title ?? <Uncached />}
-                {hit.nickname && <span className="text-muted"> “{hit.nickname}”</span>}
-              </span>
-              <span className="block truncate font-meta text-[10px] text-muted">
-                {hit.composerName}
-                {hit.references.length > 0 && <> · {hit.references.join(' · ')}</>}
-              </span>
-            </span>
-            <span className="shrink-0 font-meta text-[10px] text-muted tabular-nums">
-              {hit.recordingCount === 0
-                ? 'no recordings'
-                : `${hit.recordingCount} recording${hit.recordingCount === 1 ? '' : 's'}`}
-            </span>
-          </button>
-        ))}
-      </div>
     </div>
   );
 }
@@ -315,6 +320,7 @@ function PaneEmpty({ children }: { children: React.ReactNode }) {
 
 function ComposerPane({
   list,
+  searching,
   summary,
   failure,
   selectedId,
@@ -322,6 +328,8 @@ function ComposerPane({
   hidden,
 }: {
   list: CatalogComposer[];
+  /** The list is then the matches, best known first, not the A–Z. */
+  searching: boolean;
   summary: CatalogComposerList | null;
   failure: ReactNode;
   selectedId: string | null;
@@ -330,8 +338,9 @@ function ComposerPane({
 }) {
   // Locale-aware so Pärt files under P.
   const groups = useMemo(() => {
+    if (searching) return list.length > 0 ? [{ letter: null, items: list }] : [];
     const sorted = [...list].sort((a, b) => a.sort.localeCompare(b.sort, 'en'));
-    const out: { letter: string; items: CatalogComposer[] }[] = [];
+    const out: { letter: string | null; items: CatalogComposer[] }[] = [];
     for (const c of sorted) {
       const letter = (c.sort[0] ?? '?').toUpperCase();
       if (out.length === 0 || out[out.length - 1].letter !== letter) {
@@ -340,7 +349,7 @@ function ComposerPane({
       out[out.length - 1].items.push(c);
     }
     return out;
-  }, [list]);
+  }, [list, searching]);
 
   // Every listed composer has been counted.
   const totalWorks = list.reduce((a, c) => a + (c.workCount ?? 0), 0);
@@ -360,9 +369,11 @@ function ComposerPane({
         // Keyed by the first composer, not the letter: an accented surname can split a letter in
         // two.
         <Fragment key={g.items[0].id}>
-          <div className="sticky top-[35px] bg-paper px-[18px] pt-3 pb-1 font-display text-[15px] text-accent italic max-[900px]:top-0 max-[900px]:px-4">
-            {g.letter}
-          </div>
+          {g.letter && (
+            <div className="sticky top-[35px] bg-paper px-[18px] pt-3 pb-1 font-display text-[15px] text-accent italic max-[900px]:top-0 max-[900px]:px-4">
+              {g.letter}
+            </div>
+          )}
           {g.items.map((c) => (
             <button
               key={c.id}
@@ -396,14 +407,18 @@ function ComposerPane({
                 className="font-meta text-[10px] text-muted tabular-nums"
                 title="Playable works · recordings"
               >
-                {c.workCount}w · {c.recordingCount}r
+                {c.workCount === null
+                  ? 'not counted'
+                  : c.workCount === 0
+                    ? 'nothing playable'
+                    : `${c.workCount}w · ${c.recordingCount}r`}
               </span>
             </button>
           ))}
         </Fragment>
       ))}
       {list.length === 0 && !failure && <PaneEmpty>No composer matches that search.</PaneEmpty>}
-      {summary && <UnlistedComposers summary={summary} />}
+      {summary && !searching && <UnlistedComposers summary={summary} />}
     </div>
   );
 }
@@ -420,7 +435,7 @@ function UnlistedComposers({ summary }: { summary: CatalogComposerList }) {
         ` ${withNothingPlayable.toLocaleString()} more have works in the catalogue but nothing playable.`}
       {uncounted > 0 && ` ${uncounted.toLocaleString()} have not been counted yet.`}
       {(withNothingPlayable > 0 || uncounted > 0) && ' Search a name to find them.'}
-      {countedSince && ` Counts as of ${countedSince.toLocaleDateString()} or later.`}
+      {countedSince && ` Counts as of ${new Date(countedSince).toLocaleDateString()} or later.`}
     </p>
   );
 }
@@ -781,9 +796,14 @@ function Fact({ k, v }: { k: string; v: string }) {
 
 function RecordingPane({
   query,
+  known,
+  likedTrackIds,
   hidden,
 }: {
-  query: ServerQuery<[CatalogWorkHeader | null, CatalogRecording[]]>;
+  query: ServerQuery<{ header: CatalogWorkHeader | null; recordings: CatalogRecording[] }>;
+  /** The work as the list has it, to name it while its recordings load. */
+  known: CatalogWorkHeader | null;
+  likedTrackIds: Set<string>;
   hidden: boolean;
 }) {
   if (query.status === 'error') {
@@ -799,7 +819,12 @@ function RecordingPane({
       </div>
     );
   }
-  const [header, recordings] = query.status === 'ready' ? query.data : [null, []];
+  const loading = query.status === 'loading';
+  const header = query.status === 'ready' ? query.data.header : known;
+  const likedIn = (r: CatalogRecording) => r.trackIds.filter((id) => likedTrackIds.has(id)).length;
+  const recordings = (query.status === 'ready' ? query.data.recordings : [])
+    .map((recording) => ({ ...recording, liked: likedIn(recording) }))
+    .sort((left, right) => right.liked - left.liked);
   if (!header) {
     return (
       <div className={`${PANE} ${hidden ? 'max-[900px]:hidden' : ''}`}>
@@ -813,7 +838,7 @@ function RecordingPane({
   }
 
   const mostLiked = recordings.find((r) => r.liked > 0)?.recordingId ?? null;
-  const earliest = recordings.reduce<CatalogRecording | null>(
+  const earliest = recordings.reduce<(typeof recordings)[number] | null>(
     (best, r) =>
       r.year !== null && (best === null || r.year < (best.year ?? Infinity)) ? r : best,
     null,
@@ -824,9 +849,11 @@ function RecordingPane({
       <PaneHead
         title="Recordings"
         count={
-          recordings.length > 0 && recordings.every((r) => r.popularity === null)
-            ? `${recordings.length} · unranked`
-            : String(recordings.length)
+          loading
+            ? undefined
+            : recordings.length > 0 && recordings.every((r) => r.popularity === null)
+              ? `${recordings.length} · unranked`
+              : String(recordings.length)
         }
       />
 
@@ -864,7 +891,11 @@ function RecordingPane({
 
       <div className="pt-1 pb-10">
         {recordings.length === 0 && (
-          <PaneEmpty>No recording of this work is matched to a Spotify track yet.</PaneEmpty>
+          <PaneEmpty>
+            {loading
+              ? 'Reading the recordings…'
+              : 'No recording of this work is matched to a Spotify track yet.'}
+          </PaneEmpty>
         )}
         {recordings.map((r) => (
           <RecordingTile

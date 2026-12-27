@@ -302,6 +302,13 @@
       "when": 1798321136097,
       "tag": "0042_crawl_writes",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
+      "when": 1798331326781,
+      "tag": "0043_composer_catalogue",
+      "breakpoints": true
     }
   ]
 }

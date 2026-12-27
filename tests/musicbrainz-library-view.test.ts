@@ -590,6 +590,13 @@ test('the catalogue lists only works we can play, under the same identity as a c
   );
   const { works: cards } = await view(['track-i']);
   assert.equal(cards[0].workId, works[0].id);
+
+  // What was built is kept, and reads back the same.
+  const { readStoredCatalogue } = await import('@/lib/musicbrainz-composer-catalogue');
+  const stored = await readStoredCatalogue('mozart');
+  assert.deepEqual(stored?.lines, lines);
+  assert.deepEqual(stored?.composer, composer);
+  assert.equal(await readStoredCatalogue('nobody'), null);
 });
 
 test("a composer's works list the whole catalogue, each marked for what we hold", async () => {

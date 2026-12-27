@@ -1,5 +1,6 @@
 import { relations, sql } from 'drizzle-orm';
 import {
+  blob,
   sqliteTable,
   text,
   integer,
@@ -730,6 +731,8 @@ export const catalogComposer = sqliteTable(
     /** Distinct recordings (or unanchored tracks) across them. */
     recordings: integer('recordings'),
     countedAt: integer('counted_at', { mode: 'timestamp_ms' }),
+    /** The catalogue as counted, ready to show: gzipped JSON (`readStoredCatalogue`). */
+    catalogue: blob('catalogue', { mode: 'buffer' }),
   },
   (table) => [
     index('catalog_composer_playable_idx').on(table.playableWorks),

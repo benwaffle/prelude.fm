@@ -75,7 +75,8 @@ export async function getMusicBrainzCatalogComposers(): Promise<CatalogComposerL
   return readCatalogComposerList();
 }
 
-// The composer's whole catalogue, counted afresh; the count is kept for the composer list.
+// The composer's whole catalogue, built afresh and kept: the counts for the composer list, the
+// lines for the next view (`readStoredCatalogue`).
 export async function getMusicBrainzCatalogWorks(
   composerMbid: string,
 ): Promise<{ composer: CatalogComposer | null; lines: CatalogLine[] }> {
@@ -83,8 +84,8 @@ export async function getMusicBrainzCatalogWorks(
     readComposerCatalogue(composerMbid),
     readCatalogComposers([composerMbid]),
   ]);
-  await recordComposerCounts(composerMbid, catalogue);
   const composer = composers.get(composerMbid);
+  if (composer) await recordComposerCounts(composerMbid, catalogue);
   return {
     composer: composer
       ? { ...composer, workCount: catalogue.playable, recordingCount: catalogue.recordings }
@@ -160,9 +161,12 @@ export async function searchMusicBrainzWorks(
   const shaped = await heldCatalogue([...wanted]);
   // The query may have matched the reference on the piece while the clicked work is the same piece;
   // match either way round.
-  const hits = shaped.filter(
-    (work) => wanted.has(work.mbid) || (work.reference && wanted.has(work.reference.workMbid)),
-  );
+  // Most recorded first: the Goldberg Variations before an arrangement of their aria.
+  const hits = shaped
+    .filter(
+      (work) => wanted.has(work.mbid) || (work.reference && wanted.has(work.reference.workMbid)),
+    )
+    .sort((left, right) => right.holdings.length - left.holdings.length);
   const [references, composerNames] = await Promise.all([
     readWorkCatalogue(hits.flatMap((work) => (work.reference ? [work.reference.workMbid] : []))),
     composerNamesFor(hits),
@@ -228,29 +232,25 @@ async function composerNamesFor(works: ShapedCatalogueWork[]): Promise<Map<strin
 
 export async function getMusicBrainzCatalogRecordings(
   workMbid: string,
-  likedTrackIds: string[] = [],
 ): Promise<CatalogRecording[]> {
-  const liked = new Set(likedTrackIds);
   const trackIds = await findProviderTracksForWork(workMbid);
   if (trackIds.length === 0) return [];
-  const { works } = await readLibraryCards(trackIds, liked);
+  const { works } = await readLibraryCards(trackIds, new Set());
   return (
     works
       .filter((card) => card.workId === workMbid)
       .map((card) => {
         const { durationMs, ...row } = recordingRowOf(card);
-        const played = card.movements.filter((movement) => !movement.missing);
         const recording: CatalogRecording = {
           ...row,
-          liked: played.filter((movement) => movement.liked).length,
+          trackIds: card.movements.flatMap((movement) =>
+            movement.missing || !movement.trackId ? [] : [movement.trackId],
+          ),
         };
         return { recording, durationMs: durationMs ?? 0 };
       })
       // Compare milliseconds, not "m:ss" text: as strings "9:59" sorts above "10:00".
-      .sort(
-        (left, right) =>
-          right.recording.liked - left.recording.liked || right.durationMs - left.durationMs,
-      )
+      .sort((left, right) => right.durationMs - left.durationMs)
       .map(({ recording }) => recording)
   );
 }

@@ -2,11 +2,11 @@
 
 import Link from 'next/link';
 import { useMemo } from 'react';
-import { getMusicBrainzCatalogComposers } from '@/app/actions/catalog-mb';
 import type { CatalogComposer } from '@/lib/library-types';
 import { useServerQuery } from '@/lib/use-server-query';
 import { useNavSearch } from '../AppShell';
 import { LoadFailure } from '../LoadFailure';
+import { readComposers } from './catalog-api';
 import { catalogHref } from './catalog-url';
 
 const THIS_YEAR = new Date().getFullYear();
@@ -17,7 +17,7 @@ const MAY_BE_LIVING_YEARS = 105;
 /** Every listed composer's life on one axis, oldest first. */
 export function ComposerTimeline() {
   const { query } = useNavSearch();
-  const composers = useServerQuery(getMusicBrainzCatalogComposers, []);
+  const composers = useServerQuery(readComposers, []);
   const all = useMemo(
     () => (composers.status === 'ready' ? composers.data.composers : []),
     [composers],

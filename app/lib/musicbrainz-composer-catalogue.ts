@@ -1,3 +1,4 @@
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { db } from './db';
 import { jsonList } from './db/chunked';
@@ -119,16 +120,42 @@ export async function readComposerCatalogue(composerMbid: string): Promise<Compo
   };
 }
 
+// Raise when the shape of the lines, or the rules that build them, change: a catalogue stored under
+// another version is built again rather than shown.
+const STORED_VERSION = 1;
+
+type StoredLines = { version: number; lines: CatalogLine[] };
+
+/** The composer's catalogue as last built, or null when there is none to show. */
+export async function readStoredCatalogue(
+  composerMbid: string,
+): Promise<{ composer: CatalogComposer; lines: CatalogLine[]; countedAt: Date } | null> {
+  const [composers, [row]] = await Promise.all([
+    readCatalogComposers([composerMbid]),
+    db
+      .select({ catalogue: catalogComposer.catalogue, countedAt: catalogComposer.countedAt })
+      .from(catalogComposer)
+      .where(eq(catalogComposer.composerMbid, composerMbid)),
+  ]);
+  const composer = composers.get(composerMbid);
+  if (!composer || !row?.catalogue || !row.countedAt) return null;
+  const stored: StoredLines = JSON.parse(gunzipSync(row.catalogue).toString());
+  if (stored.version !== STORED_VERSION) return null;
+  return { composer, lines: stored.lines, countedAt: row.countedAt };
+}
+
 export async function recordComposerCounts(
   composerMbid: string,
-  catalogue: Pick<ComposerCatalogue, 'works' | 'playable' | 'recordings'>,
+  catalogue: Pick<ComposerCatalogue, 'works' | 'lines' | 'playable' | 'recordings'>,
   countedAt = new Date(),
 ): Promise<void> {
+  const stored: StoredLines = { version: STORED_VERSION, lines: catalogue.lines };
   const counts = {
     works: catalogue.works.length,
     playableWorks: catalogue.playable,
     recordings: catalogue.recordings,
     countedAt,
+    catalogue: gzipSync(JSON.stringify(stored)),
   };
   await db
     .insert(catalogComposer)
@@ -209,7 +236,7 @@ export type CatalogComposerList = {
   /** Not counted yet, so not listed either. */
   uncounted: number;
   /** When the stalest listed count was taken. */
-  countedSince: Date | null;
+  countedSince: number | null;
 };
 
 function composerOf(
@@ -260,9 +287,11 @@ export async function readCatalogComposerList(): Promise<CatalogComposerList> {
       .from(catalogComposer)
       .where(notInArray(catalogComposer.composerMbid, FILM_COMPOSER_MBIDS)),
   ]);
-  const countedSince = listed.reduce<Date | null>(
+  const countedSince = listed.reduce<number | null>(
     (oldest, row) =>
-      row.countedAt && (!oldest || row.countedAt < oldest) ? row.countedAt : oldest,
+      row.countedAt && (!oldest || row.countedAt.getTime() < oldest)
+        ? row.countedAt.getTime()
+        : oldest,
     null,
   );
   return {

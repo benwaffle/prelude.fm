@@ -1,0 +1,1 @@
+ALTER TABLE `catalog_composer` ADD `catalogue` blob;

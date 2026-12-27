@@ -91,7 +91,8 @@ export interface CatalogLine {
 }
 
 export interface CatalogRecording extends RecordingSummary {
-  liked: number;
+  /** Its playable tracks, so the page can count the reader's likes. */
+  trackIds: string[];
 }
 
 export interface CatalogWorkHeader {
