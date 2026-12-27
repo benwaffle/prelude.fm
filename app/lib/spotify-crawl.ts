@@ -51,7 +51,7 @@ export async function spotifyAppCrawlClient(): Promise<SpotifyCrawlClient> {
 
 const MAX_ATTEMPTS = 5;
 /** Albums in flight at once: a pass is mostly waiting on the database. */
-const CONCURRENCY = 4;
+const CONCURRENCY = 8;
 
 /** Drizzle's own message is the whole statement; the database's reason is its cause. */
 function rootMessage(error: unknown): string {

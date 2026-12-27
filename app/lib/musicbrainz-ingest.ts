@@ -423,24 +423,31 @@ export async function anchorTracksByIsrc(
     const found = await source.recordingsByIsrc(batch);
     requests += requestsSpent(found);
 
-    for (const [isrc, recordingMbid] of found) {
-      // Remember the mapping so a later lookup of the same ISRC is a join.
-      await db.insert(mbRecordingIsrc).values({ isrc, recordingMbid }).onConflictDoNothing();
+    if (found.size === 0) continue;
 
-      // A stub, so the anchor points at something cached; the stub queues the full lookup.
-      await db
-        .insert(mbRecording)
-        .values({ mbid: recordingMbid, title: '', detail: 'stub' })
-        .onConflictDoNothing();
+    const mappings = [...found].map(([isrc, recordingMbid]) => ({ isrc, recordingMbid }));
+    // Remember the mapping so a later lookup of the same ISRC is a join.
+    await db.insert(mbRecordingIsrc).values(mappings).onConflictDoNothing();
+    // A stub, so the anchor points at something cached; the stub queues the full lookup.
+    await db
+      .insert(mbRecording)
+      .values(
+        mappings.map((row) => ({ mbid: row.recordingMbid, title: '', detail: 'stub' as const })),
+      )
+      .onConflictDoNothing();
 
-      for (const spotifyTrackId of byIsrc.get(isrc) ?? []) {
-        await db
-          .insert(trackRecording)
-          .values({ spotifyTrackId, recordingMbid, isrc, matchedBy: 'isrc', matchedAt: new Date() })
-          .onConflictDoNothing();
-        anchored++;
-      }
-    }
+    const matchedAt = new Date();
+    const anchors = mappings.flatMap(({ isrc, recordingMbid }) =>
+      (byIsrc.get(isrc) ?? []).map((spotifyTrackId) => ({
+        spotifyTrackId,
+        recordingMbid,
+        isrc,
+        matchedBy: 'isrc' as const,
+        matchedAt,
+      })),
+    );
+    if (anchors.length > 0) await db.insert(trackRecording).values(anchors).onConflictDoNothing();
+    anchored += anchors.length;
   }
 
   return { anchored, requests, searched: isrcs.length, next };

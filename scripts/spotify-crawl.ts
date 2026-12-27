@@ -71,19 +71,28 @@ defineScript(
       return;
     }
 
-    const [{ musicBrainzApi }, { musicBrainzMirror }, spotify, invariants] = await Promise.all([
-      import('@/lib/musicbrainz'),
-      import('@/lib/musicbrainz-mirror'),
-      import('@/lib/spotify-app-client'),
-      import('@/lib/musicbrainz-invariants'),
-    ]);
+    const [{ musicBrainzApi }, { musicBrainzMirror }, { markCachedAnswer }, spotify, invariants] =
+      await Promise.all([
+        import('@/lib/musicbrainz'),
+        import('@/lib/musicbrainz-mirror'),
+        import('@/lib/musicbrainz-source'),
+        import('@/lib/spotify-app-client'),
+        import('@/lib/musicbrainz-invariants'),
+      ]);
     if (!process.env.SPOTIFY_CLIENT_ID || !process.env.SPOTIFY_CLIENT_SECRET) {
       throw new UsageError('SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET are required');
     }
     spotify.setSpotifyRequestInterval(options['interval-ms']);
     const client = await crawl.spotifyAppCrawlClient();
-    // The backfill channel, so the crawl yields to anything a person is waiting on.
-    const musicBrainzSource = musicBrainzMirror(musicBrainzApi('backfill'));
+    // The dump import loaded MusicBrainz's classical releases, so a search the tables can't answer
+    // goes no further: with the web service busy, each held its album up for minutes. The rest
+    // uses the backfill channel, which yields to anything a person is waiting on.
+    const musicBrainzSource = musicBrainzMirror({
+      ...musicBrainzApi('backfill'),
+      releasesByBarcode: async () => markCachedAnswer([]),
+      searchReleases: async () => markCachedAnswer([]),
+      recordingsByIsrc: async () => new Map(),
+    });
 
     // Over the albums just processed; `pnpm metadata:validate` reads the whole cache.
     const checkInvariants = async (albums: string[]) => {
