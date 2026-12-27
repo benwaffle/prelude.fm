@@ -1,3 +1,4 @@
+import type { SavedTrack } from '@spotify/web-api-ts-sdk';
 import type { LikedTrack } from './liked-library';
 
 // The liked songs and the library last built from them, kept on the reader's own device so the
@@ -24,8 +25,19 @@ function openDB(userId: string): Promise<IDBDatabase> {
     request.onsuccess = () => resolve(request.result);
     request.onupgradeneeded = () => {
       const db = request.result;
-      for (const name of Array.from(db.objectStoreNames)) db.deleteObjectStore(name);
-      db.createObjectStore(STORE);
+      const store = db.createObjectStore(STORE);
+      // Version 2 kept Spotify's whole track objects, in no order. Carry the likes over, so an
+      // upgrade needs nothing from Spotify.
+      if (!db.objectStoreNames.contains('likedSongs')) return;
+      const old = request.transaction!.objectStore('likedSongs').getAll();
+      old.onsuccess = () => {
+        const liked = (old.result as SavedTrack[])
+          .map(({ track, added_at }) => ({ id: track.id, addedAt: added_at }))
+          .sort((left, right) => right.addedAt.localeCompare(left.addedAt));
+        store.put(liked, 'liked');
+        db.deleteObjectStore('likedSongs');
+        db.deleteObjectStore('metadata');
+      };
     };
   });
 }
