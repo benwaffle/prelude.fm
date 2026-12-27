@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { usePlayer, usePlayerActions } from '@/lib/spotify-player-context';
 import { useLibrary } from '@/lib/library-context';
+import { useNavSearch } from '../AppShell';
 import { useServerQuery } from '@/lib/use-server-query';
 import type { RecordingSummary, WorkSummary } from '@/lib/library-types';
 import { readMoreByComposer, readWorkPage } from '../catalog/catalog-api';
@@ -35,6 +36,7 @@ export function DetailScreen({
   const { works, likedTrackIds, rememberWork, toggleLike } = useLibrary();
   const { currentTrack } = usePlayer();
   const { play } = usePlayerActions();
+  const { listHref } = useNavSearch();
   const page = useServerQuery(() => readWorkPage(workId, recordingId), [workId, recordingId]);
   const more = useServerQuery(() => readMoreByComposer(workId), [workId]);
   const detail = page.status === 'ready' ? page.data : null;
@@ -95,10 +97,11 @@ export function DetailScreen({
   return (
     <main className="relative z-[1] mx-auto max-w-[1280px] overflow-hidden px-6 pb-[180px] max-[900px]:px-4 max-[900px]:pb-[132px]">
       <Link
-        href="/"
+        href={listHref}
         className="mt-[22px] -mb-[6px] inline-flex items-center gap-[7px] font-meta text-[10px] tracking-[0.18em] text-muted uppercase no-underline transition-colors duration-150 hover:text-ink max-[900px]:mt-4 max-[900px]:-mb-1"
       >
-        <span className="text-[13px] tracking-normal">←</span> Library
+        <span className="text-[13px] tracking-normal">←</span>{' '}
+        {listHref.startsWith('/catalog') ? 'Catalogue' : 'Library'}
       </Link>
 
       <Hero

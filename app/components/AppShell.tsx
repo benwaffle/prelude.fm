@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from 'react';
 import { preconnect } from 'react-dom';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { authClient } from '@/lib/auth-client';
 import { SpotifyPlayerProvider } from '@/lib/spotify-player-context';
 import { LibraryProvider } from '@/lib/library-context';
@@ -28,9 +28,15 @@ const TOKEN_CHECK_INTERVAL_MS = 60 * 1000;
 interface NavSearch {
   query: string;
   setQuery: (value: string) => void;
+  /** The library or catalogue page a work page was opened from, to go back to. */
+  listHref: string;
 }
 
-const NavSearchContext = createContext<NavSearch>({ query: '', setQuery: () => {} });
+const NavSearchContext = createContext<NavSearch>({
+  query: '',
+  setQuery: () => {},
+  listHref: '/',
+});
 
 export function useNavSearch(): NavSearch {
   return useContext(NavSearchContext);
@@ -69,24 +75,49 @@ interface AppShellProps {
   children: ReactNode;
 }
 
-function sectionFor(pathname: string): {
+// A work page belongs to whichever list it was opened from.
+function sectionFor(place: string): {
   current: 'library' | 'catalogue';
   placeholder: string;
 } {
-  return pathname.startsWith('/catalog')
+  return place.startsWith('/catalog')
     ? { current: 'catalogue', placeholder: 'Composer, work, catalogue no.…' }
     : { current: 'library', placeholder: 'Search your library…' };
 }
 
 export function AppShell({ children }: AppShellProps) {
   const pathname = usePathname();
-  const { current, placeholder } = sectionFor(pathname);
+  const router = useRouter();
+  const onWorkPage = pathname.startsWith('/work');
+  // Where the reader last was in a list, noted as they click away from it: the catalogue keeps
+  // its place in the query string, which a pathname doesn't show.
+  const [listHref, setListHref] = useState('/');
+  useEffect(() => {
+    const note = () => {
+      const { pathname: path, search } = window.location;
+      if (!path.startsWith('/work')) setListHref(path + search);
+    };
+    document.addEventListener('click', note, true);
+    return () => document.removeEventListener('click', note, true);
+  }, []);
+  const { current, placeholder } = sectionFor(onWorkPage ? listHref : pathname);
   const remembered = useSyncExternalStore(noSubscription, lastUserId, () => null);
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [tokenError, setTokenError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const navSearch = useMemo(() => ({ query, setQuery }), [query]);
+  // Searching from a work page searches the list it came from.
+  const search = useCallback(
+    (value: string) => {
+      setQuery(value);
+      if (onWorkPage && value) router.push(current === 'catalogue' ? '/catalog' : '/');
+    },
+    [onWorkPage, current, router],
+  );
+  const navSearch = useMemo(
+    () => ({ query, setQuery: search, listHref }),
+    [query, search, listHref],
+  );
 
   // The search box empties when crossing between library and catalogue; within a section it keeps
   // what you typed.
@@ -196,7 +227,7 @@ export function AppShell({ children }: AppShellProps) {
             <PreludeNav
               current={current}
               query={query}
-              setQuery={setQuery}
+              setQuery={search}
               placeholder={placeholder}
             />
             <div className="relative z-[1] min-h-screen">{children}</div>

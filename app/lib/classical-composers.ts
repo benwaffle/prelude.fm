@@ -10,6 +10,11 @@ export function listedComposerOf(spotifyArtistIds: string[]): string | null {
   return id ? NAMES[id] : null;
 }
 
+/** The Spotify artists listed under a name; a name can stand for more than one. */
+export function listedComposerIds(name: string): string[] {
+  return Object.keys(NAMES).filter((id) => NAMES[id] === name);
+}
+
 export function classicalComposerReason(composer: string): string {
   return `Spotify credits ${composer}, on our list of classical composers`;
 }
