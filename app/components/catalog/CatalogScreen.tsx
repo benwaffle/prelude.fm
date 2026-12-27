@@ -433,7 +433,7 @@ function ComposerPane({
           {g.letter && (
             <div
               data-letter={g.letter}
-              className="sticky top-[66px] z-[1] max-[900px]:scroll-mt-[60px] bg-paper px-[18px] pt-3 pb-1 font-display text-[15px] text-accent italic max-[900px]:top-0 max-[900px]:px-4"
+              className="sticky top-[64px] z-[1] max-[900px]:scroll-mt-[60px] bg-paper px-[18px] pt-3 pb-1 font-display text-[15px] text-accent italic max-[900px]:top-0 max-[900px]:px-4"
             >
               {g.letter}
             </div>

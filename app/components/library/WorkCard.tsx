@@ -45,8 +45,6 @@ export const WorkCard = memo(function WorkCard({
   const liked = here.filter((m) => m.liked);
   const shown = expanded ? here : liked.length > 0 ? liked.slice(0, CAP) : here.slice(0, CAP);
   const extra = here.length - shown.length;
-  // A card with a row or two doesn't need a cover as tall as a Mass's.
-  const short = shown.length <= 5;
   // An album card has no MusicBrainz work, so no page to open.
   const href = work.unmatched ? null : workHref(work);
   const linked = (className: string, children: ReactNode, label?: string) =>
@@ -67,7 +65,7 @@ export const WorkCard = memo(function WorkCard({
     // keeps the cover's shadow unclipped.
     <div className="-mx-6 px-6 [contain-intrinsic-size:auto_220px] [content-visibility:auto] max-[900px]:-mx-4 max-[900px]:px-4">
       <div
-        className={`group relative grid ${short ? 'grid-cols-[84px_minmax(0,1fr)_minmax(380px,44%)]' : 'grid-cols-[148px_minmax(0,1fr)_minmax(380px,44%)]'} gap-[22px] border-b border-rule py-[14px] max-[900px]:grid-cols-[76px_minmax(0,1fr)] max-[900px]:gap-[14px] max-[900px]:pt-5 max-[900px]:pb-4`}
+        className={`group relative grid grid-cols-[96px_minmax(0,1fr)_minmax(380px,44%)] gap-[22px] border-b border-rule py-[12px] max-[900px]:grid-cols-[76px_minmax(0,1fr)] max-[900px]:gap-[14px] max-[900px]:pt-5 max-[900px]:pb-4`}
       >
         {linked(
           'relative block self-start no-underline',
@@ -119,7 +117,7 @@ export const WorkCard = memo(function WorkCard({
               type="button"
               title={`Play ${work.title ?? 'this recording'}`}
               onClick={() => onPlayWork(work)}
-              className="flex h-[26px] w-[26px] shrink-0 cursor-pointer items-center justify-center self-center rounded-full border border-muted/60 text-ink-2 max-[900px]:absolute max-[900px]:top-[52px] max-[900px]:left-[40px] max-[900px]:h-8 max-[900px]:w-8 max-[900px]:border-ink-2/30 max-[900px]:bg-paper max-[900px]:shadow-soft transition duration-150 ease-out active:scale-95 group-hover:border-muted group-hover:text-ink-2 hover:border-ink hover:bg-ink hover:text-paper focus-visible:border-ink focus-visible:bg-ink focus-visible:text-paper"
+              className="flex h-[26px] w-[26px] shrink-0 cursor-pointer items-center justify-center self-center rounded-full border border-muted/60 text-ink-2 max-[900px]:absolute max-[900px]:top-[42px] max-[900px]:left-[22px] max-[900px]:h-8 max-[900px]:w-8 max-[900px]:border-transparent max-[900px]:bg-paper/90 max-[900px]:shadow-soft transition duration-150 ease-out active:scale-95 group-hover:border-muted group-hover:text-ink-2 hover:border-ink hover:bg-ink hover:text-paper focus-visible:border-ink focus-visible:bg-ink focus-visible:text-paper"
             >
               <span className="ml-px">
                 <Icon name="play" size={11} />
