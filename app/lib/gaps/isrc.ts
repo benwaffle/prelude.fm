@@ -3,6 +3,7 @@
 // link).
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db';
+import { packed } from '../db/packed';
 import {
   mbRecording,
   mbRecordingIsrc,
@@ -89,78 +90,82 @@ async function isrcGapRows(
   const film = await filmScoreExclusions(scope.albumIds ?? albumsOfReleases(scope.releaseMbids));
   const delta = sql<number>`abs(coalesce(${mbReleaseTrack.length}, ${mbRecording.length}) - ${spotifyTrack.durationMs})`;
 
-  return db
-    .select({
-      spotifyTrackId: spotifyTrack.spotifyId,
-      trackTitle: spotifyTrack.title,
-      albumId: spotifyAlbum.spotifyId,
-      albumTitle: spotifyAlbum.title,
-      isrc: sql<string>`${spotifyTrack.isrc}`,
-      recordingMbid: trackRecording.recordingMbid,
-      recordingTitle: mbRecording.title,
-      releaseMbid: mbRelease.mbid,
-      barcode: mbRelease.barcode,
-      upc: sql<string | null>`${spotifyAlbum.upc}`,
-      medium: mbReleaseTrack.medium,
-      position: mbReleaseTrack.position,
-      durationDeltaMs: delta,
-      matchedBy: trackRecording.matchedBy,
-    })
-    .from(trackRecording)
-    .innerJoin(spotifyTrack, eq(spotifyTrack.spotifyId, trackRecording.spotifyTrackId))
-    .innerJoin(spotifyAlbum, eq(spotifyAlbum.spotifyId, spotifyTrack.spotifyAlbumId))
-    .innerJoin(mbRelease, eq(mbRelease.mbid, spotifyAlbum.mbReleaseId))
-    .innerJoin(mbRecording, eq(mbRecording.mbid, trackRecording.recordingMbid))
-    .innerJoin(
-      mbReleaseTrack,
-      and(
-        eq(mbReleaseTrack.releaseMbid, mbRelease.mbid),
-        eq(mbReleaseTrack.recordingMbid, trackRecording.recordingMbid),
-      ),
-    )
-    .where(
-      and(
-        within(mbRelease.mbid, scope.releaseMbids),
-        within(spotifyAlbum.spotifyId, scope.albumIds),
-        without(spotifyTrack.spotifyId, film.trackIds),
-        sql`${spotifyTrack.isrc} is not null`,
-        // Ignore the zero padding that distinguishes a UPC-12 from the same EAN-13.
-        sql`ltrim(coalesce(${spotifyAlbum.upc}, ''), '0') = ltrim(coalesce(${mbRelease.barcode}, ''), '0')`,
-        sql`ltrim(coalesce(${spotifyAlbum.upc}, ''), '0') <> ''`,
-        sql`coalesce(${mbReleaseTrack.length}, ${mbRecording.length}) is not null`,
-        sql`${delta} <= ${ISRC_SUBMISSION_TOLERANCE_MS}`,
-        sql`not exists (
+  return packed(
+    db
+      .select({
+        spotifyTrackId: spotifyTrack.spotifyId,
+        trackTitle: spotifyTrack.title,
+        albumId: spotifyAlbum.spotifyId,
+        albumTitle: spotifyAlbum.title,
+        isrc: sql<string>`${spotifyTrack.isrc}`,
+        recordingMbid: trackRecording.recordingMbid,
+        recordingTitle: mbRecording.title,
+        releaseMbid: mbRelease.mbid,
+        barcode: mbRelease.barcode,
+        upc: sql<string | null>`${spotifyAlbum.upc}`,
+        medium: mbReleaseTrack.medium,
+        position: mbReleaseTrack.position,
+        durationDeltaMs: delta,
+        matchedBy: trackRecording.matchedBy,
+      })
+      .from(trackRecording)
+      .innerJoin(spotifyTrack, eq(spotifyTrack.spotifyId, trackRecording.spotifyTrackId))
+      .innerJoin(spotifyAlbum, eq(spotifyAlbum.spotifyId, spotifyTrack.spotifyAlbumId))
+      .innerJoin(mbRelease, eq(mbRelease.mbid, spotifyAlbum.mbReleaseId))
+      .innerJoin(mbRecording, eq(mbRecording.mbid, trackRecording.recordingMbid))
+      .innerJoin(
+        mbReleaseTrack,
+        and(
+          eq(mbReleaseTrack.releaseMbid, mbRelease.mbid),
+          eq(mbReleaseTrack.recordingMbid, trackRecording.recordingMbid),
+        ),
+      )
+      .where(
+        and(
+          within(mbRelease.mbid, scope.releaseMbids),
+          within(spotifyAlbum.spotifyId, scope.albumIds),
+          without(spotifyTrack.spotifyId, film.trackIds),
+          sql`${spotifyTrack.isrc} is not null`,
+          // Ignore the zero padding that distinguishes a UPC-12 from the same EAN-13.
+          sql`ltrim(coalesce(${spotifyAlbum.upc}, ''), '0') = ltrim(coalesce(${mbRelease.barcode}, ''), '0')`,
+          sql`ltrim(coalesce(${spotifyAlbum.upc}, ''), '0') <> ''`,
+          sql`coalesce(${mbReleaseTrack.length}, ${mbRecording.length}) is not null`,
+          sql`${delta} <= ${ISRC_SUBMISSION_TOLERANCE_MS}`,
+          sql`not exists (
           select 1 from ${mbRecordingIsrc}
           where ${mbRecordingIsrc.recordingMbid} = ${trackRecording.recordingMbid}
             and ${mbRecordingIsrc.isrc} = ${spotifyTrack.isrc}
         )`,
-        ledger === 'all'
-          ? undefined
-          : sql`not exists (
+          ledger === 'all'
+            ? undefined
+            : sql`not exists (
               select 1 from ${mbSubmission}
               where ${mbSubmission.kind} = 'isrc'
                 and ${mbSubmission.targetMbid} = ${trackRecording.recordingMbid}
                 and ${mbSubmission.value} = ${spotifyTrack.isrc}
                 and ${inArray(mbSubmission.outcome, ledger === 'batch' ? [...BATCH_BLOCKING_OUTCOMES] : [...BLOCKING_OUTCOMES])}
             )`,
+        ),
       ),
-    );
+  );
 }
 
 async function spotifyReleaseEvidence(albumIds: string[]): Promise<SpotifyReleaseEvidence[]> {
-  const rows = await db
-    .select({
-      albumId: spotifyAlbum.spotifyId,
-      releaseMbid: spotifyAlbum.mbReleaseId,
-      upc: spotifyAlbum.upc,
-      spotifyTrackId: spotifyTrack.spotifyId,
-      recordingMbid: trackRecording.recordingMbid,
-      durationMs: spotifyTrack.durationMs,
-    })
-    .from(spotifyTrack)
-    .innerJoin(spotifyAlbum, eq(spotifyAlbum.spotifyId, spotifyTrack.spotifyAlbumId))
-    .leftJoin(trackRecording, eq(trackRecording.spotifyTrackId, spotifyTrack.spotifyId))
-    .where(inArray(spotifyAlbum.spotifyId, albumIds));
+  const rows = await packed(
+    db
+      .select({
+        albumId: spotifyAlbum.spotifyId,
+        releaseMbid: spotifyAlbum.mbReleaseId,
+        upc: spotifyAlbum.upc,
+        spotifyTrackId: spotifyTrack.spotifyId,
+        recordingMbid: trackRecording.recordingMbid,
+        durationMs: spotifyTrack.durationMs,
+      })
+      .from(spotifyTrack)
+      .innerJoin(spotifyAlbum, eq(spotifyAlbum.spotifyId, spotifyTrack.spotifyAlbumId))
+      .leftJoin(trackRecording, eq(trackRecording.spotifyTrackId, spotifyTrack.spotifyId))
+      .where(inArray(spotifyAlbum.spotifyId, albumIds)),
+  );
 
   return rows.flatMap((row) =>
     row.releaseMbid === null ? [] : [{ ...row, releaseMbid: row.releaseMbid }],
@@ -170,19 +175,21 @@ async function spotifyReleaseEvidence(albumIds: string[]): Promise<SpotifyReleas
 async function musicbrainzReleaseEvidence(
   releaseMbids: string[],
 ): Promise<MusicBrainzReleaseEvidence[]> {
-  return db
-    .select({
-      releaseMbid: mbReleaseTrack.releaseMbid,
-      barcode: mbRelease.barcode,
-      medium: mbReleaseTrack.medium,
-      position: mbReleaseTrack.position,
-      recordingMbid: mbReleaseTrack.recordingMbid,
-      durationMs: sql<number | null>`coalesce(${mbReleaseTrack.length}, ${mbRecording.length})`,
-    })
-    .from(mbReleaseTrack)
-    .innerJoin(mbRelease, eq(mbRelease.mbid, mbReleaseTrack.releaseMbid))
-    .innerJoin(mbRecording, eq(mbRecording.mbid, mbReleaseTrack.recordingMbid))
-    .where(inArray(mbReleaseTrack.releaseMbid, releaseMbids));
+  return packed(
+    db
+      .select({
+        releaseMbid: mbReleaseTrack.releaseMbid,
+        barcode: mbRelease.barcode,
+        medium: mbReleaseTrack.medium,
+        position: mbReleaseTrack.position,
+        recordingMbid: mbReleaseTrack.recordingMbid,
+        durationMs: sql<number | null>`coalesce(${mbReleaseTrack.length}, ${mbRecording.length})`,
+      })
+      .from(mbReleaseTrack)
+      .innerJoin(mbRelease, eq(mbRelease.mbid, mbReleaseTrack.releaseMbid))
+      .innerJoin(mbRecording, eq(mbRecording.mbid, mbReleaseTrack.recordingMbid))
+      .where(inArray(mbReleaseTrack.releaseMbid, releaseMbids)),
+  );
 }
 
 /** Grouped by release because MagicISRC takes a release and a set of positions. */

@@ -157,74 +157,74 @@ export function InboxSectionPage({
       {section === 'missing' && (
         <MissingReleasesSection
           rows={view.missing}
-          total={view.counts.missingReleases}
+          total={view.total}
           onReload={reload}
-          onLoadMore={() => loadMore('missing', view.counts.missingReleases)}
+          onLoadMore={() => loadMore('missing', view.total)}
         />
       )}
       {section === 'misaligned' && (
         <MisalignedSection
           rows={view.misaligned}
-          total={view.counts.misaligned}
+          total={view.total}
           onReload={reload}
-          onLoadMore={() => loadMore('misaligned', view.counts.misaligned)}
+          onLoadMore={() => loadMore('misaligned', view.total)}
         />
       )}
       {section === 'isrc' && (
         <IsrcSection
           rows={view.isrcReleases}
-          trackTotal={view.counts.isrc}
-          releaseTotal={view.counts.isrcReleases}
+          trackTotal={view.isrcTracks}
+          releaseTotal={view.total}
           bot={bot}
           onReload={reload}
           onBotChange={setBot}
-          onLoadMore={() => loadMore('isrcReleases', view.counts.isrcReleases)}
+          onLoadMore={() => loadMore('isrcReleases', view.total)}
         />
       )}
       {section === 'barcodes' && (
         <BarcodesSection
           rows={view.barcodes}
-          total={view.counts.barcodes}
+          total={view.total}
           bot={bot}
           onReload={reload}
           onBotChange={setBot}
-          onLoadMore={() => loadMore('barcodes', view.counts.barcodes)}
+          onLoadMore={() => loadMore('barcodes', view.total)}
         />
       )}
       {section === 'work' && (
         <WorkRelationshipsSection
           from={view.window.from}
           rows={view.workGaps}
-          total={view.counts.workRelationships}
+          total={view.total}
           onReload={reload}
-          onLoadMore={() => loadMore('workGaps', view.counts.workRelationships)}
+          onLoadMore={() => loadMore('workGaps', view.total)}
         />
       )}
       {section === 'streaming' && (
         <StreamingUrlsSection
           rows={view.streamingUrls}
-          total={view.counts.streamingUrls}
+          total={view.total}
           onReload={reload}
-          onLoadMore={() => loadMore('streamingUrls', view.counts.streamingUrls)}
+          onLoadMore={() => loadMore('streamingUrls', view.total)}
         />
       )}
       {section === 'contested' && (
         <ContestedIsrcsSection
           rows={view.contested}
-          total={view.counts.contestedIsrcs}
+          total={view.total}
           onReload={reload}
-          onLoadMore={() => loadMore('contested', view.counts.contestedIsrcs)}
+          onLoadMore={() => loadMore('contested', view.total)}
         />
       )}
       {section === 'whole-work' && (
         <WholeWorkLinksSection
           rows={view.wholeWork}
-          total={view.counts.wholeWork}
-          onLoadMore={() => loadMore('wholeWork', view.counts.wholeWork)}
+          total={view.total}
+          onLoadMore={() => loadMore('wholeWork', view.total)}
         />
       )}
       {section === 'submitted' && (
-        <SubmittedSection rows={view.recent} counts={view.counts.submissions} onReload={reload} />
+        <SubmittedSection rows={view.recent} counts={view.submissions} onReload={reload} />
       )}
     </div>
   );

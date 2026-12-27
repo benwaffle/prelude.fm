@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { db } from '../db';
 import { forChunks } from '../db/chunked';
+import { packed } from '../db/packed';
 import { mbRelease, mbReleaseUrl, spotifyAlbum } from '../db/schema';
 import { filmScoreExclusions } from '../film-score-exclusions';
 import {
@@ -24,15 +25,17 @@ async function relationsByRelease(
   releaseMbids: string[],
 ): Promise<Map<string, ReleaseUrlRelation[]>> {
   const relations = await forChunks(releaseMbids, (chunk) =>
-    db
-      .select({
-        releaseMbid: mbReleaseUrl.releaseMbid,
-        url: mbReleaseUrl.url,
-        relationshipTypeId: mbReleaseUrl.relationshipTypeId,
-        ended: mbReleaseUrl.ended,
-      })
-      .from(mbReleaseUrl)
-      .where(inArray(mbReleaseUrl.releaseMbid, chunk)),
+    packed(
+      db
+        .select({
+          releaseMbid: mbReleaseUrl.releaseMbid,
+          url: mbReleaseUrl.url,
+          relationshipTypeId: mbReleaseUrl.relationshipTypeId,
+          ended: mbReleaseUrl.ended,
+        })
+        .from(mbReleaseUrl)
+        .where(inArray(mbReleaseUrl.releaseMbid, chunk)),
+    ),
   );
   const byRelease = new Map<string, ReleaseUrlRelation[]>();
   for (const relation of relations) {

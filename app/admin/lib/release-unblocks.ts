@@ -1,6 +1,6 @@
 import { loadTracksBlockedOnRelease } from './catalogue-readiness-load';
 
-// The projection is too slow per Inbox reload; held a minute for the window of albums shown and
+// The projection is too slow per Inbox reload; held a minute for the albums shown and
 // dropped when a release lands.
 const UNBLOCK_TTL_MS = 60_000;
 let unblockCache: {

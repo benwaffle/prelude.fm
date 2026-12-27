@@ -1,5 +1,6 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db';
+import { packed } from '../db/packed';
 import {
   mbRecording,
   mbRelease,
@@ -55,29 +56,33 @@ export async function barcodeGaps(scope: BarcodeGapScope = {}): Promise<BarcodeG
   const albumIds = [...new Set(candidates.map((candidate) => candidate.albumId))];
   const releaseMbids = [...new Set(candidates.map((candidate) => candidate.releaseMbid))];
   const [spotifyRows, musicbrainzRows] = await Promise.all([
-    db
-      .select({
-        albumId: spotifyAlbum.spotifyId,
-        albumTitle: spotifyAlbum.title,
-        discNumber: spotifyTrack.discNumber,
-        trackNumber: spotifyTrack.trackNumber,
-        durationMs: spotifyTrack.durationMs,
-      })
-      .from(spotifyAlbum)
-      .innerJoin(spotifyTrack, eq(spotifyTrack.spotifyAlbumId, spotifyAlbum.spotifyId))
-      .where(inArray(spotifyAlbum.spotifyId, albumIds)),
-    db
-      .select({
-        releaseMbid: mbRelease.mbid,
-        releaseTitle: mbRelease.title,
-        medium: mbReleaseTrack.medium,
-        position: mbReleaseTrack.position,
-        durationMs: sql<number | null>`coalesce(${mbReleaseTrack.length}, ${mbRecording.length})`,
-      })
-      .from(mbRelease)
-      .innerJoin(mbReleaseTrack, eq(mbReleaseTrack.releaseMbid, mbRelease.mbid))
-      .innerJoin(mbRecording, eq(mbRecording.mbid, mbReleaseTrack.recordingMbid))
-      .where(inArray(mbRelease.mbid, releaseMbids)),
+    packed(
+      db
+        .select({
+          albumId: spotifyAlbum.spotifyId,
+          albumTitle: spotifyAlbum.title,
+          discNumber: spotifyTrack.discNumber,
+          trackNumber: spotifyTrack.trackNumber,
+          durationMs: spotifyTrack.durationMs,
+        })
+        .from(spotifyAlbum)
+        .innerJoin(spotifyTrack, eq(spotifyTrack.spotifyAlbumId, spotifyAlbum.spotifyId))
+        .where(inArray(spotifyAlbum.spotifyId, albumIds)),
+    ),
+    packed(
+      db
+        .select({
+          releaseMbid: mbRelease.mbid,
+          releaseTitle: mbRelease.title,
+          medium: mbReleaseTrack.medium,
+          position: mbReleaseTrack.position,
+          durationMs: sql<number | null>`coalesce(${mbReleaseTrack.length}, ${mbRecording.length})`,
+        })
+        .from(mbRelease)
+        .innerJoin(mbReleaseTrack, eq(mbReleaseTrack.releaseMbid, mbRelease.mbid))
+        .innerJoin(mbRecording, eq(mbRecording.mbid, mbReleaseTrack.recordingMbid))
+        .where(inArray(mbRelease.mbid, releaseMbids)),
+    ),
   ]);
 
   const spotifyByAlbum = new Map<string, SpotifyBarcodeEvidence[]>();

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import type { ReadinessBucket, ReadinessFunnel } from '@/lib/catalogue-readiness';
-import type { ContributionView } from '../actions/inbox-view';
+import type { ContributionCounts } from '@/lib/gaps/counts';
 import { getAdminHome } from '../actions/readiness';
 import { useServerQuery } from '@/lib/use-server-query';
 import { LoadFailure } from '@/app/components/LoadFailure';
@@ -12,8 +12,6 @@ import { Spinner } from '../components/Spinner';
 import { AlbumWindowBar, useAlbumWindow } from '../components/AlbumWindowBar';
 import { adminHref, PAGE_TITLE, type InboxClass, type ToolPage } from '../lib/admin-url';
 
-type Counts = ContributionView['counts'];
-type AdminHomeData = Awaited<ReturnType<typeof getAdminHome>>;
 type Held = { tracks: number; waiting: number };
 
 function heldBackByInboxClass(funnel: ReadinessFunnel): Partial<Record<InboxClass, Held>> {
@@ -36,7 +34,7 @@ function plural(count: number, noun: string): string {
 // back.
 const LISTS: {
   page: InboxClass;
-  rows: (counts: Counts) => string;
+  rows: (counts: ContributionCounts) => string;
   holdsBack: boolean;
 }[] = [
   { page: 'missing', rows: (counts) => plural(counts.missingReleases, 'album'), holdsBack: true },
@@ -81,18 +79,24 @@ const TOOLS: { page: ToolPage; note: string }[] = [
   { page: 'checks', note: 'Cache checks, and which commit is live.' },
 ];
 
+type Part<T> = { value: T | null; error: string | null };
+
+/** One half of the page, which arrives (or fails) after the read that asked for it. */
+function usePart<T>(arriving: Promise<Part<T>> | undefined, failed: string | null): Part<T> {
+  const part = useServerQuery(arriving ? () => arriving : null, [arriving]);
+  if (part.status === 'ready') return part.data;
+  return { value: null, error: part.status === 'error' ? part.message : failed };
+}
+
 export function AdminHome() {
-  // Retry asks again: a part of the page can fail while the read succeeds.
   const [attempt, setAttempt] = useState(0);
   const nav = useAlbumWindow();
   const home = useServerQuery(() => getAdminHome(nav.from), [attempt, nav.from]);
   const retry = () => setAttempt((n) => n + 1);
-  const part = <T,>(pick: (data: AdminHomeData) => { value: T | null; error: string | null }) =>
-    home.status === 'ready'
-      ? pick(home.data)
-      : { value: null, error: home.status === 'error' ? home.message : null };
-  const { value: funnel, error: funnelError } = part((data) => data.funnel);
-  const { value: counts, error: countsError } = part((data) => data.counts);
+  const data = home.status === 'ready' ? home.data : null;
+  const failed = home.status === 'error' ? home.message : null;
+  const { value: funnel, error: funnelError } = usePart(data?.funnel, failed);
+  const { value: counts, error: countsError } = usePart(data?.counts, failed);
 
   const held = funnel ? heldBackByInboxClass(funnel) : null;
   const heldNote = (page: InboxClass) => {

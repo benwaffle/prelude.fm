@@ -36,7 +36,7 @@ function pageLoads(): Record<string, Load> {
     page(() => inboxView.getContributions(undefined, section), ...extra);
 
   return {
-    home: page(() => readiness.getAdminHome()),
+    home: page(async () => Promise.all(Object.values(await readiness.getAdminHome()))),
     missing: list('missing'),
     misaligned: list('misaligned'),
     work: list('work', () => proposals.getWorkProposals()),

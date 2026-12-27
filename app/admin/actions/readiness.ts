@@ -1,7 +1,7 @@
 'use server';
 
 import type { ReadinessFunnel } from '@/lib/catalogue-readiness';
-import { contributionCounts } from '@/lib/gaps/counts';
+import { contributionCounts, type ContributionCounts } from '@/lib/gaps/counts';
 import { albumWindowView, readAlbumWindow, type AlbumWindowView } from '@/lib/gaps/album-window';
 import { loadReadinessFunnel } from '../lib/catalogue-readiness-load';
 import { checkAuth } from './auth';
@@ -18,18 +18,19 @@ function settle<T>(read: Promise<T>): Promise<Loaded<T>> {
   );
 }
 
-// One action, not two: Next runs a page's server actions serially. Each half fails on its own.
+// One action, not two: Next runs a page's server actions serially. Each half arrives when it is
+// ready (the lists' counts seconds before the funnel) and fails on its own.
 // Both cover one window of albums (`from`, in Spotify ID order), never the whole library.
 export async function getAdminHome(from: string | null = null): Promise<{
   window: AlbumWindowView;
-  funnel: Loaded<ReadinessFunnel>;
-  counts: Loaded<Awaited<ReturnType<typeof contributionCounts>>>;
+  funnel: Promise<Loaded<ReadinessFunnel>>;
+  counts: Promise<Loaded<ContributionCounts>>;
 }> {
   await checkAuth();
   const window = await readAlbumWindow(from);
-  const [funnel, counts] = await Promise.all([
-    settle(loadReadinessFunnel(window.albumIds)),
-    settle(contributionCounts(window.albumIds)),
-  ]);
-  return { window: albumWindowView(window), funnel, counts };
+  return {
+    window: albumWindowView(window),
+    funnel: settle(loadReadinessFunnel(window.albumIds)),
+    counts: settle(contributionCounts(window.albumIds)),
+  };
 }

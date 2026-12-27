@@ -10,7 +10,7 @@ import {
   resolveContributionLimits,
   type ContributionListLimits,
 } from '@/lib/contribution-list';
-import { countContributions, gapLists, submissionCounts } from '@/lib/gaps/counts';
+import { submissionCounts } from '@/lib/gaps/counts';
 import {
   albumOfRelease,
   albumWindowView,
@@ -18,17 +18,26 @@ import {
   type AlbumWindowView,
 } from '@/lib/gaps/album-window';
 import {
+  contestedIsrcs,
   judgeContestedIsrcs,
   type ContestedIsrc,
   type ContestedIsrcJudgement,
 } from '@/lib/gaps/contested';
-import { isrcGapReleases } from '@/lib/gaps/isrc';
-import type { MisalignedAlbum } from '@/lib/gaps/misaligned';
-import { cachedReleasesSharingBarcodes, type MissingRelease } from '@/lib/gaps/missing-releases';
-import type { BarcodeGap } from '@/lib/gaps/barcodes';
-import type { StreamingUrlGap } from '@/lib/gaps/streaming-urls';
-import { withWorkCandidates, type WorkRelationshipGap } from '@/lib/gaps/work-relationships';
-import type { WholeWorkLink } from '@/lib/gaps/whole-work-links';
+import { isrcGapReleases, isrcGaps } from '@/lib/gaps/isrc';
+import { misalignedAlbums, type MisalignedAlbum } from '@/lib/gaps/misaligned';
+import {
+  cachedReleasesSharingBarcodes,
+  missingReleases,
+  type MissingRelease,
+} from '@/lib/gaps/missing-releases';
+import { barcodeGaps, type BarcodeGap } from '@/lib/gaps/barcodes';
+import { streamingUrlGaps, type StreamingUrlGap } from '@/lib/gaps/streaming-urls';
+import {
+  withWorkCandidates,
+  workRelationshipGaps,
+  type WorkRelationshipGap,
+} from '@/lib/gaps/work-relationships';
+import { wholeWorkLinks, type WholeWorkLink } from '@/lib/gaps/whole-work-links';
 import {
   harmonyImportLink,
   magicIsrcLink,
@@ -94,9 +103,12 @@ export type WorkLedgerHistory = {
 };
 
 export type ContributionView = {
-  /** The albums every list and count covers. */
+  /** The albums the list and its count cover. */
   window: AlbumWindowView;
-  counts: ReturnType<typeof countContributions>;
+  /** Every row of the list asked for, not only the ones sent (for ISRCs: releases). */
+  total: number;
+  isrcTracks: number;
+  submissions: Record<string, number>;
   isrcReleases: {
     releaseMbid: string;
     albumId: string;
@@ -273,19 +285,16 @@ function recentSubmissions() {
     .limit(200);
 }
 
-// With `only`, other sections come back empty but the counts are whole for the window: the albums
-// from `from` on (Spotify ID order), or from the focused album or release's album.
+// One list, over a window of albums: from `from` on (Spotify ID order), or from the focused album or
+// release's album. The other lists are not read and come back empty.
 export async function getContributions(
-  limits?: Partial<ContributionListLimits>,
-  only?: InboxClass,
+  limits: Partial<ContributionListLimits> | undefined,
+  section: InboxClass,
   from: string | null = null,
   focus: InboxFocus | null = null,
 ): Promise<ContributionView> {
   await checkAuth();
   const page = resolveContributionLimits(limits);
-  const shows = (section: InboxClass) => only === undefined || only === section;
-  const take = <T>(section: InboxClass, rows: T[], limit: number): T[] =>
-    shows(section) ? pageSlice(rows, limit) : [];
 
   const start =
     from ??
@@ -295,21 +304,60 @@ export async function getContributions(
         ? await albumOfRelease(focus.id)
         : null);
   const window = await readAlbumWindow(start);
-  const [lists, submissions, unblocks, recent] = await Promise.all([
-    gapLists(window.albumIds),
+  const scope = { albumIds: window.albumIds };
+  const read = <T>(list: InboxClass, gaps: (within: typeof scope) => Promise<T[]>) =>
+    section === list ? gaps(scope) : Promise.resolve<T[]>([]);
+  const [
+    isrcRows,
+    workRows,
+    contestedRows,
+    missingRows,
+    barcodeRows,
+    streamingRows,
+    misalignedRows,
+    wholeWorkRows,
+    submissions,
+    recent,
+  ] = await Promise.all([
+    read('isrc', isrcGaps),
+    read('work', workRelationshipGaps),
+    read('contested', contestedIsrcs),
+    read('missing', missingReleases),
+    read('barcodes', barcodeGaps),
+    read('streaming', streamingUrlGaps),
+    read('misaligned', misalignedAlbums),
+    read('whole-work', wholeWorkLinks),
     submissionCounts(),
-    shows('missing') ? tracksBlockedOnRelease(window.albumIds) : null,
-    shows('submitted') ? recentSubmissions() : [],
+    section === 'submitted' ? recentSubmissions() : [],
   ]);
 
-  const releases = take('isrc', isrcGapReleases(lists.isrc), page.isrcReleases);
-  const contested = take('contested', lists.contested, page.contested);
-  const missing = take('missing', rankMissingReleases(lists.missing, unblocks), page.missing);
-  const barcodes = take('barcodes', lists.barcodes, page.barcodes);
-  const streamingUrls = take('streaming', lists.streaming, page.streamingUrls);
-  const misaligned = take('misaligned', lists.misaligned, page.misaligned);
-  const wholeWork = take('whole-work', lists.wholeWork, page.wholeWork);
-  const workGaps = await withWorkCandidates(take('work', lists.work, page.workGaps));
+  // Only these albums have tracks waiting on a release: reading the rest of the window is four times
+  // the work for the same counts.
+  const unblocks =
+    missingRows.length > 0
+      ? await tracksBlockedOnRelease(missingRows.map((album) => album.albumId))
+      : null;
+
+  const allReleases = isrcGapReleases(isrcRows);
+  const releases = pageSlice(allReleases, page.isrcReleases);
+  const contested = pageSlice(contestedRows, page.contested);
+  const missing = pageSlice(rankMissingReleases(missingRows, unblocks), page.missing);
+  const barcodes = pageSlice(barcodeRows, page.barcodes);
+  const streamingUrls = pageSlice(streamingRows, page.streamingUrls);
+  const misaligned = pageSlice(misalignedRows, page.misaligned);
+  const wholeWork = pageSlice(wholeWorkRows, page.wholeWork);
+  const workGaps = await withWorkCandidates(pageSlice(workRows, page.workGaps));
+  // Only the list asked for has rows.
+  const total = [
+    allReleases,
+    workRows,
+    contestedRows,
+    missingRows,
+    barcodeRows,
+    streamingRows,
+    misalignedRows,
+    wholeWorkRows,
+  ].reduce((sum, rows) => sum + rows.length, 0);
 
   const missingAlbumIds = missing.map((album) => album.albumId);
   const [
@@ -364,7 +412,9 @@ export async function getContributions(
 
   return {
     window: albumWindowView(window),
-    counts: countContributions(lists, submissions),
+    total,
+    isrcTracks: isrcRows.length,
+    submissions,
     isrcReleases: releases.map((release) => {
       const tracks = release.gaps.map((gap) => ({
         isrc: gap.isrc,

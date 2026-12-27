@@ -1,6 +1,7 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { forChunks } from '../db/chunked';
+import { packed } from '../db/packed';
 import { mbReleaseTrack, spotifyAlbum, spotifyTrack, trackRecording } from '../db/schema';
 import { filmScoreExclusions } from '../film-score-exclusions';
 import {
@@ -51,32 +52,36 @@ export async function misalignedAlbums(
   const albumIds = albums.map((album) => album.albumId);
   const [ourRows, theirRows, anchoredRows] = await Promise.all([
     forChunks(albumIds, (chunk) =>
-      db
-        .select({
-          albumId: spotifyTrack.spotifyAlbumId,
-          medium: spotifyTrack.discNumber,
-          position: spotifyTrack.trackNumber,
-          title: spotifyTrack.title,
-          durationMs: spotifyTrack.durationMs,
-        })
-        .from(spotifyTrack)
-        .where(inArray(spotifyTrack.spotifyAlbumId, chunk))
-        .orderBy(spotifyTrack.discNumber, spotifyTrack.trackNumber),
+      packed(
+        db
+          .select({
+            albumId: spotifyTrack.spotifyAlbumId,
+            medium: spotifyTrack.discNumber,
+            position: spotifyTrack.trackNumber,
+            title: spotifyTrack.title,
+            durationMs: spotifyTrack.durationMs,
+          })
+          .from(spotifyTrack)
+          .where(inArray(spotifyTrack.spotifyAlbumId, chunk))
+          .orderBy(spotifyTrack.discNumber, spotifyTrack.trackNumber),
+      ),
     ),
     forChunks(
       albums.map((album) => album.releaseMbid),
       (chunk) =>
-        db
-          .select({
-            releaseMbid: mbReleaseTrack.releaseMbid,
-            medium: mbReleaseTrack.medium,
-            position: mbReleaseTrack.position,
-            title: mbReleaseTrack.title,
-            length: mbReleaseTrack.length,
-          })
-          .from(mbReleaseTrack)
-          .where(inArray(mbReleaseTrack.releaseMbid, chunk))
-          .orderBy(mbReleaseTrack.medium, mbReleaseTrack.position),
+        packed(
+          db
+            .select({
+              releaseMbid: mbReleaseTrack.releaseMbid,
+              medium: mbReleaseTrack.medium,
+              position: mbReleaseTrack.position,
+              title: mbReleaseTrack.title,
+              length: mbReleaseTrack.length,
+            })
+            .from(mbReleaseTrack)
+            .where(inArray(mbReleaseTrack.releaseMbid, chunk))
+            .orderBy(mbReleaseTrack.medium, mbReleaseTrack.position),
+        ),
     ),
     forChunks(albumIds, (chunk) =>
       db

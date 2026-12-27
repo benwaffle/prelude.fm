@@ -13,7 +13,7 @@ export function SubmittedSection({
   onReload,
 }: {
   rows: ContributionView['recent'];
-  counts: ContributionView['counts']['submissions'];
+  counts: ContributionView['submissions'];
   onReload: () => Promise<void>;
 }) {
   const { pending, busy, run } = useAdminAction();
