@@ -930,6 +930,26 @@ test('a composer with nothing playable is counted, not listed, and found by name
   );
 });
 
+test('a work we hold but cannot tell is classical says so, and counts no recording', async () => {
+  await db.insert(schema.mbArtist).values({ mbid: 'someone', name: 'Someone' });
+  await db.insert(schema.mbWork).values({
+    mbid: 'tune',
+    title: 'A Tune',
+    type: 'Song',
+    parentMbid: null,
+    orderingKey: null,
+    composerMbid: 'someone',
+    detail: 'full',
+  });
+  await seedExtraTrack('track-tune', 9, 'rec-tune', 'tune');
+
+  const { getMusicBrainzCatalogWorks, getMusicBrainzCatalogRecordings } =
+    await import('@/app/actions/catalog-mb');
+  const [tune] = worksOf((await getMusicBrainzCatalogWorks('someone')).lines);
+  assert.deepEqual([tune.availability, tune.recordingCount], ['held_back', 0]);
+  assert.deepEqual(await getMusicBrainzCatalogRecordings('tune'), []);
+});
+
 test('a medley appears under each work it performs, and is accounted for once', async () => {
   // MusicBrainz relates one recording to two works; it is filed under both, still one accounting
   // row.

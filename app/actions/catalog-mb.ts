@@ -10,11 +10,11 @@ import { FILM_COMPOSERS } from '@/lib/film-scores';
 import { parseCatalogueQuery } from '@/lib/catalogue-query';
 import { shapeHeldCatalogue, type ShapedCatalogueWork } from '@/lib/musicbrainz-catalogue-shape';
 import {
+  classicalLinks,
   readCatalogComposerList,
   readCatalogComposers,
   readComposerCatalogue,
   recordComposerCounts,
-  withoutFilmScores,
   type CatalogComposerList,
 } from '@/lib/musicbrainz-composer-catalogue';
 import { indexWorks, workAttributes } from '@/lib/musicbrainz-display-work';
@@ -56,7 +56,7 @@ async function heldCatalogue(seedWorkMbids: string[]): Promise<ShapedCatalogueWo
   const references = await readWorkCatalogue(works.map((work) => work.mbid));
   const workByMbid = new Map(works.map((work) => [work.mbid, work]));
   const catalogued = new Set(references.map((reference) => reference.workMbid));
-  const relations = withoutFilmScores(held, filmScoreInputOf, workByMbid, catalogued);
+  const { relations } = await classicalLinks(held, filmScoreInputOf, workByMbid, catalogued);
   if (relations.length === 0) return [];
   return shapeHeldCatalogue(relations, works, references);
 }

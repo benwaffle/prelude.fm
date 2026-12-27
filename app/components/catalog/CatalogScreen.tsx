@@ -783,7 +783,11 @@ function WorkRow({
           </span>
         ) : (
           <span>
-            {w.availability === 'unmatched' ? 'not on Spotify yet' : 'no recording known'}
+            {w.availability === 'unmatched'
+              ? 'not on Spotify yet'
+              : w.availability === 'held_back'
+                ? 'not confirmed as classical'
+                : 'no recording known'}
           </span>
         )}
         {!w.inMusicBrainz && <span className="text-accent">not in MusicBrainz</span>}
@@ -901,7 +905,7 @@ function RecordingPane({
           <PaneEmpty>
             {loading
               ? 'Reading the recordings…'
-              : 'No recording of this work is matched to a Spotify track yet.'}
+              : 'We have no Spotify track of this work that we count as classical.'}
           </PaneEmpty>
         )}
         {recordings.map((r) => (

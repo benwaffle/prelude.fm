@@ -16,14 +16,15 @@ import {
 } from './db/schema';
 import { readWorkNeighbourhood } from './db/work-tree-sql';
 import { classicalComposerReason, listedComposerOf } from './classical-composers';
+import { judgementOf } from './classical-judgements';
 import { filmScoreInputs } from './film-score-inputs';
 import { filmScoreReason } from './film-scores';
 import { classicalEvidenceFor, type ClassicalEvidenceWork } from './musicbrainz-classical-evidence';
 import type { TrackClassification } from './musicbrainz-library-facts';
 
 // Precedence: the film-score rule, then (with `preferStored`) the stored row, then MusicBrainz
-// evidence; a track still not classical is classical when Spotify credits a listed composer. The
-// pipeline omits `preferStored` so new evidence can upgrade an old parser proposal.
+// evidence; a track still not classical is classical when Spotify credits a listed composer, and
+// otherwise what `classical-judgements.json` says of it, if anything. The pipeline omits `preferStored` so new evidence can upgrade an old parser proposal.
 export async function classifyTracks(
   spotifyTrackIds: string[],
   options: { preferStored: boolean },
@@ -153,7 +154,11 @@ export async function readClassificationInputs(
             queueStatusByTrack.get(spotifyTrackId) ?? null,
           );
       const composer = listedComposerOf(inputs.spotifyArtistIds);
-      if (!composer) return decided;
+      if (!composer) {
+        const judged =
+          decided.state === 'classical' ? null : judgementOf(spotifyTrackId, workMbids, workByMbid);
+        return judged ? { spotifyTrackId, provenance: 'manual', ...judged } : decided;
+      }
       return decided.state === 'classical'
         ? { ...decided, listedComposer: composer }
         : {

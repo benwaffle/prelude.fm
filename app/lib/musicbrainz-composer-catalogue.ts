@@ -3,32 +3,77 @@ import { asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { db } from './db';
 import { jsonList } from './db/chunked';
 import { heldWorkLinks, type HeldWorkLink } from './db/held-work-links';
-import { catalogComposer, mbArtist, mbWorkVersion, spotifyArtist } from './db/schema';
+import {
+  catalogComposer,
+  mbArtist,
+  mbWorkVersion,
+  spotifyArtist,
+  trackClassification,
+} from './db/schema';
 import { readWorkCatalogue, readWorkNeighbourhood } from './db/work-tree-sql';
 import { filmScoreInputs, type FilmScoreTrackInput } from './film-score-inputs';
 import { FILM_COMPOSERS, filmScoreReason } from './film-scores';
 import { catalogueLines, type LineReference } from './catalogue-lines';
 import type { CatalogComposer, CatalogLine, CatalogWork } from './library-types';
 import { versionNote } from './musicbrainz-arrangements';
+import { classicalEvidenceFor } from './musicbrainz-classical-evidence';
+import { classifyTracks } from './musicbrainz-track-classification';
 import { shapeHeldCatalogue, type HeldRelation } from './musicbrainz-catalogue-shape';
 import { indexWorks, resolveDisplayWork } from './musicbrainz-display-work';
 import { eraFor, lifespan, portraitOf, shortName, surname } from './prelude';
 
-// The links' tracks, without those that are film scores: a Chopin nocturne on a soundtrack album
-// still counts for its other albums. A track we have no row for can't be played, or placed.
-export function withoutFilmScores(
+// The links whose tracks the library would show, so a count matches the recordings listed. Film
+// scores go link by link: a Chopin nocturne on a soundtrack album still counts for its other
+// albums. A track we have no row for can't be played, or placed.
+export async function classicalLinks(
   links: HeldWorkLink[],
   inputOf: (spotifyTrackId: string) => FilmScoreTrackInput,
   workByMbid: Parameters<typeof filmScoreReason>[1],
   catalogued: Set<string>,
-): HeldRelation[] {
-  return links.flatMap(({ recordingMbid, workMbid, spotifyTrackId }) => {
-    const { occurrence, ...input } = inputOf(spotifyTrackId);
-    return occurrence &&
-      !filmScoreReason({ workMbids: [workMbid], ...input }, workByMbid, catalogued)
-      ? [{ recordingMbid, workMbid, occurrence }]
-      : [];
+): Promise<{ relations: HeldRelation[]; heldBackWorks: Set<string> }> {
+  const placed = links.flatMap((link) => {
+    const { occurrence, ...input } = inputOf(link.spotifyTrackId);
+    return occurrence ? [{ ...link, occurrence, input }] : [];
   });
+  const unsettled = await classifiedOtherwise(placed.map((link) => link.spotifyTrackId));
+  // The full rule reads several tables per track, so only the doubtful few go through it: all of
+  // Bach is settled by its BWV numbers.
+  for (const { spotifyTrackId, workMbid } of placed) {
+    if (classicalEvidenceFor([workMbid], workByMbid, catalogued).state !== 'classical') {
+      unsettled.add(spotifyTrackId);
+    }
+  }
+  const notClassical = new Set(
+    (await classifyTracks([...unsettled], { preferStored: true }))
+      .filter((track) => track.state !== 'classical')
+      .map((track) => track.spotifyTrackId),
+  );
+
+  const relations: HeldRelation[] = [];
+  const heldBackWorks = new Set<string>();
+  for (const { spotifyTrackId, recordingMbid, workMbid, occurrence, input } of placed) {
+    if (
+      notClassical.has(spotifyTrackId) ||
+      filmScoreReason({ workMbids: [workMbid], ...input }, workByMbid, catalogued)
+    ) {
+      heldBackWorks.add(workMbid);
+    } else {
+      relations.push({ recordingMbid, workMbid, occurrence });
+    }
+  }
+  return { relations, heldBackWorks };
+}
+
+/** Of these, the tracks whose stored classification is anything but classical. */
+async function classifiedOtherwise(spotifyTrackIds: string[]): Promise<Set<string>> {
+  if (spotifyTrackIds.length === 0) return new Set();
+  const rows = await db
+    .select({ spotifyTrackId: trackClassification.spotifyTrackId })
+    .from(trackClassification)
+    .where(
+      sql`${trackClassification.spotifyTrackId} in (${jsonList(spotifyTrackIds)}) and +${trackClassification.state} <> 'classical'`,
+    );
+  return new Set(rows.map((row) => row.spotifyTrackId));
 }
 
 export type ComposerCatalogue = {
@@ -68,7 +113,12 @@ export async function readComposerCatalogue(composerMbid: string): Promise<Compo
   ]);
   const index = indexWorks(works, references);
   const catalogued = new Set(references.map((reference) => reference.workMbid));
-  const relations = withoutFilmScores(links, filmScoreInputOf, index.workById, catalogued);
+  const { relations, heldBackWorks } = await classicalLinks(
+    links,
+    filmScoreInputOf,
+    index.workById,
+    catalogued,
+  );
   const recordingCounts = new Map(
     shapeHeldCatalogue(relations, works, references).map((work) => [
       work.mbid,
@@ -106,7 +156,9 @@ export async function readComposerCatalogue(composerMbid: string): Promise<Compo
       note: noteOf.get(work.mbid) ?? null,
       inMusicBrainz: work.source === 'musicbrainz',
     };
-    if (row.availability === 'unrecorded' && recordedMbids.has(node.mbid)) {
+    if (row.availability !== 'playable' && heldBackWorks.has(node.mbid)) {
+      row.availability = 'held_back';
+    } else if (row.availability === 'unrecorded' && recordedMbids.has(node.mbid)) {
       row.availability = 'unmatched';
     }
     rows.set(work.mbid, row);
@@ -120,14 +172,14 @@ export async function readComposerCatalogue(composerMbid: string): Promise<Compo
     ),
     playable: listed.filter((work) => work.availability === 'playable').length,
     recordings: listed.reduce((sum, work) => sum + work.recordingCount, 0),
-    // Film-score inputs read about three rows per held track.
-    rowsRead: works.length * 2 + references.length + recorded.length + links.length * 4,
+    // Film-score inputs read about three rows per held track, the stored classification one.
+    rowsRead: works.length * 2 + references.length + recorded.length + links.length * 5,
   };
 }
 
 // Raise when the shape of the lines, or the rules that build them, change: a catalogue stored under
 // another version is built again rather than shown.
-const STORED_VERSION = 3;
+const STORED_VERSION = 4;
 
 type StoredLines = { version: number; lines: CatalogLine[] };
 

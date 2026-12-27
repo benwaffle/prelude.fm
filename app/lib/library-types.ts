@@ -72,9 +72,10 @@ export interface CatalogWork {
   recordingCount: number;
   /**
    * Playable on Spotify; or MusicBrainz has recordings and none is matched to a Spotify track
-   * ('unmatched'); or no recording is known ('unrecorded').
+   * ('unmatched'); or we have a track and don't count it as classical ('held_back'); or no
+   * recording is known ('unrecorded').
    */
-  availability: 'playable' | 'unmatched' | 'unrecorded';
+  availability: 'playable' | 'unmatched' | 'held_back' | 'unrecorded';
   /** MusicBrainz's note telling it from works of the same title: "for viola, Rowland-Jones". */
   note: string | null;
   /** False for a work of ours MusicBrainz lacks. */
