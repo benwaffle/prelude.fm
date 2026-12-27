@@ -2,10 +2,10 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { db } from './db';
 import { jsonList } from './db/chunked';
-import { heldWorkLinks } from './db/held-work-links';
+import { heldWorkLinks, type HeldWorkLink } from './db/held-work-links';
 import { catalogComposer, mbArtist, mbWorkVersion, spotifyArtist } from './db/schema';
 import { readWorkCatalogue, readWorkNeighbourhood } from './db/work-tree-sql';
-import { filmScoreInputs } from './film-score-inputs';
+import { filmScoreInputs, type FilmScoreTrackInput } from './film-score-inputs';
 import { FILM_COMPOSERS, filmScoreReason } from './film-scores';
 import { catalogueLines, type LineReference } from './catalogue-lines';
 import type { CatalogComposer, CatalogLine, CatalogWork } from './library-types';
@@ -14,18 +14,21 @@ import { shapeHeldCatalogue, type HeldRelation } from './musicbrainz-catalogue-s
 import { indexWorks, resolveDisplayWork } from './musicbrainz-display-work';
 import { eraFor, lifespan, portraitOf, shortName, surname } from './prelude';
 
-// A holding stays if any playable track is not a film score (a Chopin nocturne on a soundtrack
-// album).
+// The links' tracks, without those that are film scores: a Chopin nocturne on a soundtrack album
+// still counts for its other albums. A track we have no row for can't be played, or placed.
 export function withoutFilmScores(
-  held: HeldRelation[],
-  filmScoreOf: (row: HeldRelation) => string | null,
+  links: HeldWorkLink[],
+  inputOf: (spotifyTrackId: string) => FilmScoreTrackInput,
+  workByMbid: Parameters<typeof filmScoreReason>[1],
+  catalogued: Set<string>,
 ): HeldRelation[] {
-  const kept = new Map<string, HeldRelation>();
-  for (const row of held) {
-    const key = `${row.recordingMbid ?? `track:${row.spotifyTrackId}`} ${row.workMbid}`;
-    if (!kept.has(key) && !filmScoreOf(row)) kept.set(key, row);
-  }
-  return [...kept.values()];
+  return links.flatMap(({ recordingMbid, workMbid, spotifyTrackId }) => {
+    const { occurrence, ...input } = inputOf(spotifyTrackId);
+    return occurrence &&
+      !filmScoreReason({ workMbids: [workMbid], ...input }, workByMbid, catalogued)
+      ? [{ recordingMbid, workMbid, occurrence }]
+      : [];
+  });
 }
 
 export type ComposerCatalogue = {
@@ -34,7 +37,7 @@ export type ComposerCatalogue = {
   lines: CatalogLine[];
   /** Works with a playable recording. */
   playable: number;
-  /** Distinct recordings (or unanchored tracks) across them. */
+  /** Performances across them. */
   recordings: number;
   /** About how many rows the reads returned, which is what the refresh budgets by. */
   rowsRead: number;
@@ -65,15 +68,12 @@ export async function readComposerCatalogue(composerMbid: string): Promise<Compo
   ]);
   const index = indexWorks(works, references);
   const catalogued = new Set(references.map((reference) => reference.workMbid));
-  const relations = withoutFilmScores(links, (row) =>
-    filmScoreReason(
-      { workMbids: [row.workMbid], ...filmScoreInputOf(row.spotifyTrackId) },
-      index.workById,
-      catalogued,
-    ),
-  );
-  const holdings = new Map(
-    shapeHeldCatalogue(relations, works, references).map((work) => [work.mbid, work.holdings]),
+  const relations = withoutFilmScores(links, filmScoreInputOf, index.workById, catalogued);
+  const recordingCounts = new Map(
+    shapeHeldCatalogue(relations, works, references).map((work) => [
+      work.mbid,
+      work.recordingCount,
+    ]),
   );
   const noteOf = new Map(versions.map((row) => [row.workMbid, versionNote(row.note)]));
   const recordedMbids = new Set(recorded.map((row) => row.workMbid));
@@ -85,13 +85,11 @@ export async function readComposerCatalogue(composerMbid: string): Promise<Compo
 
   const rows = new Map<string, CatalogWork>();
   const referencesOf = new Map<string, LineReference[]>();
-  const heldHere = new Set<string>();
   for (const node of works) {
     const resolved = resolveDisplayWork(node.mbid, index);
     const work = resolved.display;
     if (!work || resolved.composerMbid !== composerMbid) continue;
     const reference = resolved.references[0];
-    for (const holding of holdings.get(work.mbid) ?? []) heldHere.add(holding);
     const row = rows.get(work.mbid) ?? {
       id: work.mbid,
       title: work.title,
@@ -103,8 +101,8 @@ export async function readComposerCatalogue(composerMbid: string): Promise<Compo
       year: null,
       genre: work.type,
       movementCount: partCounts.get(work.mbid) ?? 0,
-      recordingCount: holdings.get(work.mbid)?.length ?? 0,
-      availability: holdings.has(work.mbid) ? 'playable' : 'unrecorded',
+      recordingCount: recordingCounts.get(work.mbid) ?? 0,
+      availability: recordingCounts.has(work.mbid) ? 'playable' : 'unrecorded',
       note: noteOf.get(work.mbid) ?? null,
       inMusicBrainz: work.source === 'musicbrainz',
     };
@@ -121,7 +119,7 @@ export async function readComposerCatalogue(composerMbid: string): Promise<Compo
       listed.map((work) => ({ work, references: referencesOf.get(work.id) ?? [] })),
     ),
     playable: listed.filter((work) => work.availability === 'playable').length,
-    recordings: heldHere.size,
+    recordings: listed.reduce((sum, work) => sum + work.recordingCount, 0),
     // Film-score inputs read about three rows per held track.
     rowsRead: works.length * 2 + references.length + recorded.length + links.length * 4,
   };
@@ -129,7 +127,7 @@ export async function readComposerCatalogue(composerMbid: string): Promise<Compo
 
 // Raise when the shape of the lines, or the rules that build them, change: a catalogue stored under
 // another version is built again rather than shown.
-const STORED_VERSION = 2;
+const STORED_VERSION = 3;
 
 type StoredLines = { version: number; lines: CatalogLine[] };
 

@@ -4,8 +4,12 @@ import { jsonList } from './db/chunked';
 import { packed } from './db/packed';
 import { spotifyAlbum, spotifyTrack, trackArtists } from './db/schema';
 import type { FilmScoreTrack } from './film-scores';
+import type { TrackOccurrence } from './musicbrainz-performances';
 
-export type FilmScoreTrackInput = Omit<FilmScoreTrack, 'workMbids'>;
+export type FilmScoreTrackInput = Omit<FilmScoreTrack, 'workMbids'> & {
+  /** Where the track sits, for telling one performance from the next. */
+  occurrence: TrackOccurrence | null;
+};
 
 // A track we have no row for comes back with no artists and no album, which is what the rule is
 // given for it.
@@ -22,6 +26,9 @@ export async function filmScoreInputs(
           spotifyTrackId: spotifyTrack.spotifyId,
           spotifyAlbumId: spotifyAlbum.spotifyId,
           title: spotifyAlbum.title,
+          releaseMbid: spotifyAlbum.mbReleaseId,
+          discNumber: spotifyTrack.discNumber,
+          trackNumber: spotifyTrack.trackNumber,
         })
         .from(spotifyTrack)
         .innerJoin(spotifyAlbum, eq(spotifyAlbum.spotifyId, spotifyTrack.spotifyAlbumId))
@@ -36,12 +43,7 @@ export async function filmScoreInputs(
       database,
     ),
   ]);
-  const albumByTrack = new Map(
-    albumRows.map((row) => [
-      row.spotifyTrackId,
-      { spotifyAlbumId: row.spotifyAlbumId, title: row.title },
-    ]),
-  );
+  const albumByTrack = new Map(albumRows.map((row) => [row.spotifyTrackId, row]));
   const artistIdsByTrack = new Map<string, string[]>();
   for (const row of artistRows) {
     artistIdsByTrack.set(row.spotifyTrackId, [
@@ -52,5 +54,6 @@ export async function filmScoreInputs(
   return (spotifyTrackId) => ({
     spotifyArtistIds: artistIdsByTrack.get(spotifyTrackId) ?? [],
     album: albumByTrack.get(spotifyTrackId) ?? null,
+    occurrence: albumByTrack.get(spotifyTrackId) ?? null,
   });
 }

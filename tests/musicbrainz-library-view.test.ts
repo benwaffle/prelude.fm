@@ -624,18 +624,21 @@ test('the catalogue lists only works we can play, under the same identity as a c
   const { composers } = await getMusicBrainzCatalogComposers();
   assert.deepEqual(
     composers.map((entry) => [entry.id, entry.name, entry.workCount, entry.recordingCount]),
-    [['mozart', 'Wolfgang Amadeus Mozart', 1, 2]],
+    [['mozart', 'Wolfgang Amadeus Mozart', 1, 1]],
   );
   assert.equal(composers[0].era, 'Classical');
   assert.equal(composers[0].image, null, 'MusicBrainz has no portrait to show');
 
   const { lines, composer } = await getMusicBrainzCatalogWorks('mozart');
   const works = worksOf(lines);
-  assert.deepEqual([composer?.workCount, composer?.recordingCount], [1, 2]);
+  assert.deepEqual([composer?.workCount, composer?.recordingCount], [1, 1]);
   assert.deepEqual(
     works.map((work) => [work.id, work.catalog, work.movementCount, work.recordingCount]),
-    [['sonata', 'K. 545', 3, 2]],
+    [['sonata', 'K. 545', 3, 1]],
+    'two movements on one album are one recording',
   );
+  const { getMusicBrainzCatalogRecordings } = await import('@/app/actions/catalog-mb');
+  assert.equal((await getMusicBrainzCatalogRecordings('sonata')).length, works[0].recordingCount);
   const { works: cards } = await view(['track-i']);
   assert.equal(cards[0].workId, works[0].id);
 
@@ -749,7 +752,7 @@ test("a composer's works list the whole catalogue, each marked for what we hold"
     [
       ['minuet', 'K. 1', 'unrecorded', true, 0, 0],
       ['fantasia', 'K. 397', 'unmatched', true, 1, 0],
-      ['sonata', 'K. 545', 'playable', true, 3, 2],
+      ['sonata', 'K. 545', 'playable', true, 3, 1],
       ['pfm-lost', 'K. 1000', 'unrecorded', false, 0, 0],
     ],
   );
@@ -807,7 +810,7 @@ test('searching a catalogue reference finds the work it is filed against', async
 
   assert.deepEqual(
     hits.map((hit) => [hit.workId, hit.composerName, hit.matchedOn, hit.recordingCount]),
-    [['sonata', 'Wolfgang Amadeus Mozart', 'K. 545', 2]],
+    [['sonata', 'Wolfgang Amadeus Mozart', 'K. 545', 1]],
   );
 });
 

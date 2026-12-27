@@ -744,7 +744,7 @@ export const catalogComposer = sqliteTable(
     works: integer('works'),
     /** Of those, works with a playable recording. */
     playableWorks: integer('playable_works'),
-    /** Distinct recordings (or unanchored tracks) across them. */
+    /** Performances across them. */
     recordings: integer('recordings'),
     countedAt: integer('counted_at', { mode: 'timestamp_ms' }),
     /** The catalogue as counted, ready to show: gzipped JSON (`readStoredCatalogue`). */

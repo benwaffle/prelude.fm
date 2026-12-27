@@ -15,6 +15,7 @@ import {
   type LibraryWork,
   type Movement,
 } from './prelude';
+import { issueOf, separatePerformances } from './musicbrainz-performances';
 import type {
   AlbumTrack,
   MusicBrainzGapCode,
@@ -99,12 +100,6 @@ function storedCredits(recording: ProjectedRecording): StoredCredit[] {
   });
 }
 
-// MusicBrainz's release where we have one, since two Spotify albums can be one release; else the
-// Spotify album.
-function issueOf(occurrence: ProjectedProviderOccurrence): string {
-  return occurrence.releaseMbid ?? `spotify:${occurrence.spotifyAlbumId}`;
-}
-
 // The part directly under the card's work: "III. Sequenz" for its "a. Dies irae".
 function movementOf(work: ProjectedRecordingWork) {
   const display = work.hierarchy.findIndex((node) => node.mbid === work.displayWorkMbid);
@@ -143,75 +138,6 @@ function weakestOwnLink(works: ProjectedRecordingWork[]): LibraryWork['ownLink']
     }
   }
   return weakest;
-}
-
-// A reissue or regional edition can be one release on two Spotify albums; list the recording once,
-// preferring the liked file.
-function onePerRecording(members: CardMember[], likedTrackIds: Set<string>): CardMember[] {
-  const byRecording = new Map<string, CardMember>();
-  for (const member of members) {
-    const key = `${member.recording.recordingMbid}:${member.work.relatedWorkMbid}`;
-    const kept = byRecording.get(key);
-    if (
-      !kept ||
-      (!likedTrackIds.has(kept.occurrence.spotifyTrackId) &&
-        likedTrackIds.has(member.occurrence.spotifyTrackId))
-    ) {
-      byRecording.set(key, member);
-    }
-  }
-  return members.filter(
-    (member) =>
-      byRecording.get(`${member.recording.recordingMbid}:${member.work.relatedWorkMbid}`) ===
-      member,
-  );
-}
-
-// A part repeating on one issue means two performances, so the card splits into runs of consecutive
-// tracks. Two tracks of one part side by side ("Ia", "Ib") stay one performance.
-function separatePerformances(
-  cards: Map<string, CardMember[]>,
-  likedTrackIds: Set<string>,
-): Map<string, CardMember[]> {
-  const separated = new Map<string, CardMember[]>();
-  for (const [cardKey, all] of cards) {
-    const members = onePerRecording(all, likedTrackIds);
-    // Tracks filed under a whole act are each a piece of it, not repeats of it.
-    const sections = new Set(all[0].work.parts.map((part) => part.parentMbid));
-    const parts = members
-      .map((member) => member.work.hierarchy.at(-1)?.mbid ?? member.work.relatedWorkMbid)
-      .filter((part) => !sections.has(part));
-    if (new Set(parts).size === parts.length) {
-      separated.set(cardKey, members);
-      continue;
-    }
-    const byTrack = [...members].sort(
-      (left, right) =>
-        left.occurrence.discNumber - right.occurrence.discNumber ||
-        left.occurrence.trackNumber - right.occurrence.trackNumber,
-    );
-    let run: CardMember[] = [];
-    const flush = () => {
-      if (run.length === 0) return;
-      const first = run[0].occurrence;
-      separated.set(`${cardKey}:${first.discNumber}-${first.trackNumber}`, run);
-      run = [];
-    };
-    for (const member of byTrack) {
-      const previous = run.at(-1)?.occurrence;
-      // An opera runs on from one disc to the next.
-      const adjacent =
-        previous &&
-        ((previous.discNumber === member.occurrence.discNumber &&
-          member.occurrence.trackNumber - previous.trackNumber <= 1) ||
-          (member.occurrence.discNumber === previous.discNumber + 1 &&
-            member.occurrence.trackNumber === 1));
-      if (!adjacent) flush();
-      run.push(member);
-    }
-    flush();
-  }
-  return separated;
 }
 
 // One track can play several parts ("I. Largo – II. Fantasmi"): MusicBrainz relates its recording
@@ -264,7 +190,11 @@ export function musicBrainzLibraryView(
     }
   }
 
-  const performances = separatePerformances(cards, likedTrackIds);
+  const performances = separatePerformances(
+    cards,
+    (members) => new Set(members[0].work.parts.map((part) => part.parentMbid)),
+    likedTrackIds,
+  );
   const { folded, albumTracks } = foldIntoWorkCards(performances, projection.albumTracks);
 
   const works: LibraryWork[] = [];

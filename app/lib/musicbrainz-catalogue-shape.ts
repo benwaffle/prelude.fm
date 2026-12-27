@@ -4,6 +4,12 @@ import {
   type DisplayWorkNode,
   type DisplayWorkReference,
 } from './musicbrainz-display-work';
+import {
+  issueOf,
+  separatePerformances,
+  type PerformanceMember,
+  type TrackOccurrence,
+} from './musicbrainz-performances';
 
 // Uses `resolveDisplayWork`, as the library does, so a card's catalogue number lands on the same
 // work.
@@ -17,8 +23,8 @@ export type CatalogueReference = DisplayWorkReference & {
 
 export type HeldRelation = {
   recordingMbid: string | null;
-  spotifyTrackId: string;
   workMbid: string;
+  occurrence: TrackOccurrence;
 };
 
 export type ShapedCatalogueWork = {
@@ -28,8 +34,8 @@ export type ShapedCatalogueWork = {
   type: string | null;
   composerMbid: string | null;
   reference: CatalogueReference | null;
-  /** MusicBrainz recordings, and `track:<spotify id>` for a track with none. */
-  holdings: string[];
+  /** Performances, as the library's cards count them: a sonata's four movements are one. */
+  recordingCount: number;
 };
 
 /** A work the cache does not hold stays in the list, untitled. */
@@ -40,23 +46,32 @@ export function shapeHeldCatalogue(
 ): ShapedCatalogueWork[] {
   const index = indexWorks(works, references);
   const shaped = new Map<string, ShapedCatalogueWork>();
-  for (const relation of relations) {
-    const holding = relation.recordingMbid ?? `track:${relation.spotifyTrackId}`;
-    const resolved = resolveDisplayWork(relation.workMbid, index);
-    const mbid = resolved.level?.mbid ?? relation.workMbid;
-    const existing = shaped.get(mbid);
-    if (existing) {
-      if (!existing.holdings.includes(holding)) existing.holdings.push(holding);
-      continue;
+  const cardsOf = new Map<string, Map<string, PerformanceMember[]>>();
+  for (const { recordingMbid, workMbid, occurrence } of relations) {
+    const resolved = resolveDisplayWork(workMbid, index);
+    const mbid = resolved.level?.mbid ?? workMbid;
+    if (!shaped.has(mbid)) {
+      shaped.set(mbid, {
+        mbid,
+        title: resolved.display?.title ?? null,
+        type: resolved.display?.type ?? null,
+        composerMbid: resolved.composerMbid,
+        reference: resolved.references[0] ?? null,
+        recordingCount: 0,
+      });
+      cardsOf.set(mbid, new Map());
     }
-    shaped.set(mbid, {
-      mbid,
-      title: resolved.display?.title ?? null,
-      type: resolved.display?.type ?? null,
-      composerMbid: resolved.composerMbid,
-      reference: resolved.references[0] ?? null,
-      holdings: [holding],
+    const cards = cardsOf.get(mbid)!;
+    const members = cards.get(issueOf(occurrence)) ?? [];
+    members.push({
+      recording: { recordingMbid: recordingMbid ?? `track:${occurrence.spotifyTrackId}` },
+      work: { relatedWorkMbid: workMbid },
+      occurrence,
     });
+    cards.set(issueOf(occurrence), members);
+  }
+  for (const [mbid, cards] of cardsOf) {
+    shaped.get(mbid)!.recordingCount = separatePerformances(cards, () => index.parentMbids).size;
   }
   return Array.from(shaped.values());
 }

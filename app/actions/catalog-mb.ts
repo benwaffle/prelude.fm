@@ -6,7 +6,7 @@ import { mbArtist, mbWorkCatalogue } from '@/lib/db/schema';
 import { readWorkCatalogue, readWorkNeighbourhood, subtreeOf } from '@/lib/db/work-tree-sql';
 import { matchingWorks, workSearchQuery } from '@/lib/db/work-search';
 import { filmScoreInputs } from '@/lib/film-score-inputs';
-import { FILM_COMPOSERS, filmScoreReason } from '@/lib/film-scores';
+import { FILM_COMPOSERS } from '@/lib/film-scores';
 import { parseCatalogueQuery } from '@/lib/catalogue-query';
 import { shapeHeldCatalogue, type ShapedCatalogueWork } from '@/lib/musicbrainz-catalogue-shape';
 import {
@@ -56,13 +56,7 @@ async function heldCatalogue(seedWorkMbids: string[]): Promise<ShapedCatalogueWo
   const references = await readWorkCatalogue(works.map((work) => work.mbid));
   const workByMbid = new Map(works.map((work) => [work.mbid, work]));
   const catalogued = new Set(references.map((reference) => reference.workMbid));
-  const relations = withoutFilmScores(held, (row) =>
-    filmScoreReason(
-      { workMbids: [row.workMbid], ...filmScoreInputOf(row.spotifyTrackId) },
-      workByMbid,
-      catalogued,
-    ),
-  );
+  const relations = withoutFilmScores(held, filmScoreInputOf, workByMbid, catalogued);
   if (relations.length === 0) return [];
   return shapeHeldCatalogue(relations, works, references);
 }
@@ -164,7 +158,7 @@ export async function searchMusicBrainzWorks(
     .filter(
       (work) => wanted.has(work.mbid) || (work.reference && wanted.has(work.reference.workMbid)),
     )
-    .sort((left, right) => right.holdings.length - left.holdings.length);
+    .sort((left, right) => right.recordingCount - left.recordingCount);
   const [references, composerNames] = await Promise.all([
     readWorkCatalogue(hits.flatMap((work) => (work.reference ? [work.reference.workMbid] : []))),
     composerNamesFor(hits),
@@ -186,7 +180,7 @@ export async function searchMusicBrainzWorks(
       composerName: work.composerMbid ? (composerNames.get(work.composerMbid) ?? '') : '',
       matchedOn: work.reference ? `${work.reference.system} ${work.reference.number}` : null,
       references: work.reference ? (referencesByWork.get(work.reference.workMbid) ?? []) : [],
-      recordingCount: work.holdings.length,
+      recordingCount: work.recordingCount,
     }),
   );
 }
