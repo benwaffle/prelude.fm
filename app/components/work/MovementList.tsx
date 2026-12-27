@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useRef, type CSSProperties } from 'react';
+import { Fragment, useRef, type CSSProperties, type ReactNode } from 'react';
 import { numeralPrefix, type Movement } from '@/lib/prelude';
 import { Icon, Waveform } from '../Icon';
 import { MovementName } from './WorkText';
@@ -19,6 +19,8 @@ export type MovementListProps =
       onSelect: (movement: Movement) => void;
       onPlay: (movement: Movement) => void;
       onToggleLike: (trackId: string) => void;
+      /** Notes under the list, set on the same edge as the names. */
+      children?: ReactNode;
     }
   | {
       variant: 'programme';
@@ -47,10 +49,12 @@ function numeralColumn(
   movements: Pick<Movement, 'roman'>[],
   minPx: number,
   fontPx: number,
+  /** Keep the column even with no numerals, so every list on a page shares one edge. */
+  always = false,
 ): CSSProperties {
   const longest = Math.max(0, ...movements.map((m) => numeralPrefix(m.roman).length));
   return {
-    '--numeral': `${longest && Math.max(minPx, Math.ceil(longest * fontPx * 0.5))}px`,
+    '--numeral': `${(longest || always) && Math.max(minPx, Math.ceil(longest * fontPx * 0.5))}px`,
   } as CSSProperties;
 }
 
@@ -58,7 +62,7 @@ export function MovementList(props: MovementListProps) {
   switch (props.variant) {
     case 'card':
       return (
-        <div className="contents" style={numeralColumn(props.movements, 32, 13)}>
+        <div className="contents" style={numeralColumn(props.movements, 34, 13, true)}>
           {props.movements.map((m, i) => (
             <Fragment key={m.n}>
               {props.sectionHeadings &&
@@ -76,6 +80,9 @@ export function MovementList(props: MovementListProps) {
               />
             </Fragment>
           ))}
+          <div className="flex flex-col items-start pl-[calc(12px+var(--numeral))]">
+            {props.children}
+          </div>
         </div>
       );
     case 'programme':
@@ -102,7 +109,7 @@ export function MovementList(props: MovementListProps) {
       );
     case 'summary':
       return (
-        <div className="contents" style={numeralColumn(props.movements, 18, 12)}>
+        <div className="contents" style={numeralColumn(props.movements, 26, 12, true)}>
           {props.movements.map((m, i) => (
             <div
               key={i}
@@ -221,14 +228,10 @@ function CardRow({
       onKeyDown={(e) => {
         if (e.key === 'Enter') play();
       }}
-      className={`group/row relative grid cursor-pointer grid-cols-[var(--numeral)_minmax(0,1fr)_auto_15px] items-baseline gap-3 rounded-[2px] py-[3px] pr-[2px] select-none hover:bg-paper-2 max-[900px]:py-[9px] focus-visible:outline focus-visible:-outline-offset-1 focus-visible:outline-ink-2 ${
-        list.selectedN === movement.n ? 'bg-paper-3 shadow-[inset_0_0_0_1px_var(--rule)]' : ''
+      className={`group/row relative grid cursor-pointer grid-cols-[var(--numeral)_minmax(0,1fr)_auto_15px] items-baseline gap-3 rounded-[2px] py-[3px] select-none hover:bg-paper-2 max-[900px]:py-[9px] focus-visible:outline focus-visible:-outline-offset-1 focus-visible:outline-ink-2 ${
+        list.selectedN === movement.n ? 'bg-paper-2' : ''
       }`}
     >
-      {isPlaying && (
-        <span className="absolute -left-[14px] top-1/2 h-[calc(100%-10px)] w-[2px] -translate-y-1/2 bg-accent" />
-      )}
-
       <span
         className={`whitespace-nowrap text-right font-display text-[13px] ${
           liked ? 'font-bold text-accent not-italic' : 'text-muted italic'

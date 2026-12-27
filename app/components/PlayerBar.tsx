@@ -174,6 +174,14 @@ export function PlayerBar() {
                 </span>
               </button>
               <PlayButton size="mini" tint={tint} />
+              <button
+                type="button"
+                aria-label="Next movement"
+                onClick={nextTrack}
+                className="-ml-1 flex h-11 w-9 shrink-0 cursor-pointer items-center justify-center opacity-85"
+              >
+                <Icon name="next" size={20} />
+              </button>
             </div>
           </div>
 
@@ -213,7 +221,7 @@ export function PlayerBar() {
                     type="button"
                     onClick={() => movement.trackId && toggleLike(movement.trackId)}
                     title={movement.liked ? 'Remove from liked' : 'Like this movement'}
-                    className="flex shrink-0 cursor-pointer opacity-55 transition-all duration-150 hover:scale-110 hover:opacity-100 active:scale-95"
+                    className={`flex shrink-0 cursor-pointer transition-all duration-150 hover:scale-110 hover:opacity-100 active:scale-95 ${movement.liked ? '' : 'opacity-55'}`}
                   >
                     <Icon name={movement.liked ? 'heartFill' : 'heartOutline'} size={12} />
                   </button>
@@ -228,7 +236,7 @@ export function PlayerBar() {
           <div className="relative z-[1] flex flex-col items-center gap-2 max-[900px]:hidden">
             <TransportButtons size="bar" tint={tint} />
 
-            <div className="flex w-[min(560px,100%)] flex-col gap-1 max-[900px]:w-full">
+            <div className="flex w-full max-w-[760px] flex-col gap-1 max-[900px]:w-full">
               <SeamLabels programme={programme} />
               <WorkProgress key={programme.key} programme={programme} size="bar" />
             </div>
@@ -314,24 +322,24 @@ function BarCover({ programme }: { programme: Programme }) {
 function SeamLabels({ programme }: { programme: Programme }) {
   const { heard, movement, timeline } = programme;
   return (
-    <div className="relative flex font-meta text-[10px] tracking-[0.1em] uppercase opacity-80 max-[900px]:hidden">
+    <div className="relative flex font-meta text-[10.5px] tracking-[0.02em] max-[900px]:hidden">
       {heard.map((m, i) => {
-        // Numerals only, and only where one fits: the name is in the tooltip and beside the cover.
+        // Numeral and name, cut to the movement's width; the narrowest get the tooltip only.
         const share = timeline.durations[i] / timeline.totalMs;
         return (
           <span
             key={m.n}
             className={`truncate border-l border-current pr-[6px] pl-[5px] first:border-l-0 first:pl-0 ${
-              m.n === movement.n ? 'font-semibold opacity-100' : ''
+              m.n === movement.n ? 'font-semibold' : ''
             }`}
             title={[numeralPrefix(m.roman), m.name].filter(Boolean).join(' ')}
             style={{
               width: `${share * 100}%`,
-              opacity: m.liked ? 1 : 0.45,
+              opacity: m.liked || m.n === movement.n ? 1 : 0.7,
             }}
           >
-            {share >= 0.09 && m.liked && <span className="mr-1">♥</span>}
-            {share >= 0.05 && numeralPrefix(m.roman)}
+            {share >= 0.04 && m.liked && <span className="mr-1">♥</span>}
+            {share >= 0.04 && numeralPrefix(m.roman)} {share >= (m.roman ? 0.1 : 0.06) && m.name}
           </span>
         );
       })}

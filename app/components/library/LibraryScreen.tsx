@@ -26,6 +26,18 @@ const DRAW_AHEAD = '3000px';
 // Kept between visits to the page, so coming back lands where the reader left.
 let lastDrawn = CARDS_AT_ONCE;
 
+// Albums we couldn't match to works are counted as albums, not passed off as works.
+function tally(works: LibraryWork[]): string {
+  const albums = works.filter((w) => w.unmatched).length;
+  const plural = (n: number, noun: string) => `${n} ${noun}${n !== 1 ? 's' : ''}`;
+  return [
+    works.length > albums && plural(works.length - albums, 'work'),
+    albums > 0 && plural(albums, 'album'),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 export function LibraryScreen() {
   const { works, gapTracks, complete, refreshing, error, matchFailure, toggleLike } = useLibrary();
   const { currentTrack } = usePlayer();
@@ -193,7 +205,7 @@ export function LibraryScreen() {
               </span>
               <span className="h-px flex-1 self-center bg-rule" />
               <span className="font-meta text-[9.5px] tracking-[0.18em] whitespace-nowrap text-muted uppercase">
-                {group.count} work{group.count !== 1 ? 's' : ''}
+                {tally(group.works)}
               </span>
             </div>
           )}
@@ -209,6 +221,7 @@ export function LibraryScreen() {
               onPlayMovement={playFrom}
               onPlayWork={playWork}
               onToggleLike={toggleLike}
+              underComposer={sort === 'composer'}
             />
           ))}
         </section>
@@ -402,9 +415,9 @@ function GroupIndex({
         <button
           type="button"
           onClick={() => setAll(true)}
-          className="absolute right-0 bottom-[7px] hidden cursor-pointer bg-paper py-[7px] pl-5 font-meta text-[9.5px] tracking-[0.16em] text-muted uppercase shadow-[-12px_0_12px_var(--paper)] hover:text-ink min-[901px]:block"
+          className="absolute right-0 bottom-1 hidden cursor-pointer rounded-[2px] border border-ink-2 bg-paper px-[10px] py-[5px] font-display text-[13px] text-ink shadow-[-14px_0_10px_var(--paper)] hover:bg-paper-2 min-[901px]:block"
         >
-          All {groups.length}
+          All {groups.length} ↓
         </button>
       )}
       {groups.map((g) =>

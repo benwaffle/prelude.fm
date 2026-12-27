@@ -189,72 +189,76 @@ function Hero({
         </div>
       </div>
 
-      <div className="flex min-w-0 flex-col gap-[14px] max-[900px]:gap-[6px]">
-        {work.era && (
-          <div className="flex items-center gap-3 text-[10.5px] tracking-[0.22em] text-muted uppercase">
-            <span className="h-px w-6 bg-muted" />
-            <span className="text-ink-2">{work.era}</span>
-          </div>
-        )}
+      {/* On a phone the title runs the full width, under the cover and composer. */}
+      <div className="flex min-w-0 flex-col gap-[14px] max-[900px]:contents">
+        <div className="flex min-w-0 flex-col gap-[14px] max-[900px]:gap-[6px] max-[900px]:self-center">
+          {work.era && (
+            <div className="flex items-center gap-3 text-[10.5px] tracking-[0.22em] text-muted uppercase">
+              <span className="h-px w-6 bg-muted" />
+              <span className="text-ink-2">{work.era}</span>
+            </div>
+          )}
 
-        <div className="mt-[2px] flex flex-wrap items-baseline gap-x-4 gap-y-1 max-[900px]:gap-x-2">
-          <span className="font-display text-[32px] leading-none font-medium max-[900px]:text-[18px]">
-            {(work.composerFull && creditedAs(work.composerFull, work.traditional)) ?? (
-              <Missing>composer</Missing>
+          <div className="mt-[2px] flex flex-wrap items-baseline gap-x-4 gap-y-1 max-[900px]:gap-x-2">
+            <span className="font-display text-[32px] leading-none font-medium max-[900px]:text-[18px]">
+              {(work.composerFull && creditedAs(work.composerFull, work.traditional)) ?? (
+                <Missing>composer</Missing>
+              )}
+            </span>
+            {work.years && (
+              <span className="font-meta text-[12px] text-muted max-[900px]:text-[10.5px]">
+                ({work.years})
+              </span>
             )}
-          </span>
-          {work.years && (
-            <span className="font-meta text-[12px] text-muted max-[900px]:text-[10.5px]">
-              ({work.years})
-            </span>
-          )}
-        </div>
-
-        <h1 className="mt-[6px] mb-1 font-display text-[54px] leading-[1.02] font-medium text-balance max-[900px]:mt-0 max-[900px]:text-[clamp(22px,6.4vw,30px)]">
-          <WorkTitle work={work} />
-        </h1>
-
-        <div className="font-display text-[17px] text-ink-2 italic max-[900px]:text-[14px]">
-          {work.performer}
-          {work.ensemble && (
-            <>
-              <span className="mx-[10px] text-rule">·</span>
-              {work.ensemble}
-            </>
-          )}
-          {work.year && (
-            <>
-              <span className="mx-[10px] text-rule">·</span>
-              composed {work.year}
-            </>
-          )}
-        </div>
-
-        <div className="font-display text-[13px] text-muted italic min-[901px]:hidden">
-          {work.album}
-        </div>
-
-        <GapNotes work={work} />
-
-        {work.catalog && (
-          <div className="mt-[6px] inline-flex items-center gap-[10px] self-start rounded-[2px] border border-rule bg-paper-2 px-[14px] py-2">
-            <span className="font-meta text-[9.5px] tracking-[0.2em] text-muted uppercase">
-              Catalogue
-            </span>
-            <span className="font-display text-[16px]">{work.catalog}</span>
           </div>
-        )}
+        </div>
+        <div className="flex min-w-0 flex-col gap-[14px] max-[900px]:col-span-full max-[900px]:gap-[6px]">
+          <h1 className="mt-[6px] mb-1 font-display text-[54px] leading-[1.02] font-medium text-balance max-[900px]:mt-0 max-[900px]:text-[clamp(24px,7.4vw,32px)]">
+            <WorkTitle work={work} />
+          </h1>
 
-        {imslpUrl && (
-          <a
-            href={imslpUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="self-start font-meta text-[10px] tracking-[0.18em] text-muted uppercase no-underline transition-colors duration-150 hover:text-ink"
-          >
-            Score on IMSLP ↗
-          </a>
-        )}
+          <div className="font-display text-[17px] text-ink-2 italic max-[900px]:text-[14px]">
+            {work.performer}
+            {work.ensemble && (
+              <>
+                <span className="mx-[10px] text-rule">·</span>
+                {work.ensemble}
+              </>
+            )}
+            {work.year && (
+              <>
+                <span className="mx-[10px] text-rule">·</span>
+                composed {work.year}
+              </>
+            )}
+          </div>
+
+          <div className="font-display text-[13px] text-muted italic min-[901px]:hidden">
+            {work.album}
+          </div>
+
+          <GapNotes work={work} />
+
+          {work.catalog && (
+            <div className="mt-[6px] inline-flex items-center gap-[10px] self-start rounded-[2px] border border-rule bg-paper-2 px-[14px] py-2">
+              <span className="font-meta text-[9.5px] tracking-[0.2em] text-muted uppercase">
+                Catalogue
+              </span>
+              <span className="font-display text-[16px]">{work.catalog}</span>
+            </div>
+          )}
+
+          {imslpUrl && (
+            <a
+              href={imslpUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="self-start font-meta text-[10px] tracking-[0.18em] text-muted uppercase no-underline transition-colors duration-150 hover:text-ink"
+            >
+              Score on IMSLP ↗
+            </a>
+          )}
+        </div>
       </div>
 
       <div className="flex min-w-0 flex-col max-[900px]:col-span-2">
@@ -305,13 +309,24 @@ function OtherRecordings({ workId, others }: { workId: string; others: Recording
         )}
       </SectionHeading>
 
-      <div className="grid grid-cols-6 gap-[22px] pt-[18px] pb-1 max-[900px]:grid-cols-3 max-[900px]:gap-3">
+      <div className="grid grid-cols-6 gap-[22px] pt-[18px] pb-1 max-[900px]:hidden">
         {shown.map((r) => (
           <RecordingTile
             key={`${r.recordingId}:${r.albumId}`}
             workId={workId}
             recording={r}
             layout="grid"
+          />
+        ))}
+      </div>
+      {/* A phone lists them: two covers a row would make 23 recordings a dozen screens. */}
+      <div className="-mx-4 pt-2 min-[901px]:hidden">
+        {shown.map((r) => (
+          <RecordingTile
+            key={`${r.recordingId}:${r.albumId}`}
+            workId={workId}
+            recording={r}
+            layout="row"
           />
         ))}
       </div>
@@ -356,7 +371,7 @@ function MoreByComposer({
         <Link
           key={w.workId}
           href={workHref(w)}
-          className={`relative grid w-full grid-cols-[132px_1fr_minmax(300px,36%)] gap-7 border-b border-rule py-[26px] text-left no-underline hover:bg-[linear-gradient(90deg,var(--paper-2),transparent_60%)] max-[900px]:grid-cols-[84px_minmax(0,1fr)] max-[900px]:gap-[14px] ${
+          className={`relative grid w-full grid-cols-[84px_minmax(0,1fr)_minmax(380px,44%)] gap-[22px] border-b border-rule py-[14px] text-left no-underline hover:bg-[linear-gradient(90deg,var(--paper-2),transparent_60%)] max-[900px]:grid-cols-[84px_minmax(0,1fr)] max-[900px]:gap-[14px] ${
             i >= MORE_BY_COMPOSER_SHOWN ? 'animate-rise' : ''
           }`}
         >
@@ -372,8 +387,8 @@ function MoreByComposer({
             </CoverArt>
           </div>
 
-          <div className="flex min-w-0 flex-col gap-[6px] pt-1">
-            <h3 className="m-0 font-display text-[28px] leading-[1.1] font-medium max-[900px]:text-[20px]">
+          <div className="flex min-w-0 flex-col gap-[5px] pt-[2px]">
+            <h3 className="m-0 font-display text-[23px] leading-[1.15] font-medium max-[900px]:text-[20px]">
               <WorkTitle work={w} />
             </h3>
             <div className="flex items-center gap-[10px] font-display text-[14px] text-muted italic">
@@ -396,7 +411,7 @@ function MoreByComposer({
                 </span>
               )}
             </div>
-            <div className="mt-2 text-[12.5px] text-ink-2">
+            <div className="text-[12.5px] text-ink-2">
               {w.unmatched ? (
                 <span className="text-muted italic">
                   We hold a recording of this work but none of its tracks are mapped to movements
@@ -414,7 +429,7 @@ function MoreByComposer({
           <div className="flex min-w-0 flex-col border-l border-rule pl-[18px] max-[900px]:hidden">
             <MovementList variant="summary" movements={w.movements.slice(0, SUMMARY_ROWS)} />
             {w.partCount > SUMMARY_ROWS && (
-              <div className="mt-[9px] font-meta text-[10px] tracking-[0.12em] text-muted uppercase">
+              <div className="mt-[9px] pl-9 font-meta text-[10px] tracking-[0.12em] text-muted uppercase">
                 + {w.partCount - Math.min(SUMMARY_ROWS, w.movements.length)} more movements
               </div>
             )}

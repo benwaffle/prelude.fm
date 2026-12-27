@@ -28,7 +28,7 @@ export function RecordingTile({
 
   if (layout === 'grid') {
     return (
-      <Link href={href} className="group relative block text-left no-underline">
+      <Link href={href} className="group relative flex flex-col text-left no-underline">
         <div className="relative mb-[9px] aspect-square overflow-hidden bg-paper-2 shadow-soft">
           <Cover
             recording={r}
@@ -40,15 +40,16 @@ export function RecordingTile({
         <div className="font-display text-[16px] leading-[1.15] font-medium max-[900px]:text-[14px]">
           {performer}
         </div>
-        {r.ensemble && (
-          <div className="font-display text-[12.5px] leading-[1.25] text-ink-2 italic">
-            {r.ensemble}
-          </div>
-        )}
-        <div className="mt-1 truncate font-meta text-[9.5px] tracking-[0.12em] text-muted uppercase">
+        {/* Kept when empty, so a row of tiles shares its baselines. */}
+        <div className="min-h-[16px] font-display text-[12.5px] leading-[1.25] text-ink-2 italic">
+          {r.ensemble}
+        </div>
+        <div className="mt-1 line-clamp-2 font-meta text-[9.5px] tracking-[0.12em] text-muted uppercase">
           {[r.year, r.album].filter(Boolean).join(' · ')}
         </div>
-        <div className="mt-px font-meta text-[10.5px] text-muted tabular-nums">{duration}</div>
+        <div className="mt-auto pt-[6px] font-meta text-[10.5px] text-muted tabular-nums">
+          {duration}
+        </div>
       </Link>
     );
   }

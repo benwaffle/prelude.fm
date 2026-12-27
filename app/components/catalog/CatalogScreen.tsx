@@ -46,6 +46,17 @@ const intoPane = (el: HTMLElement | null) => {
   pane.scrollTop += offset - pane.clientHeight / 2;
 };
 
+// Jumps the composer list to a letter: the pane on a desktop, the page on a phone.
+const toLetter = (from: HTMLElement, letter: string) => {
+  const pane = from.closest<HTMLElement>('.thin-bar');
+  const heading = pane?.querySelector<HTMLElement>(`[data-letter="${letter}"]`);
+  if (!pane || !heading) return;
+  if (!matchMedia('(min-width: 901px)').matches) return heading.scrollIntoView();
+  // Sticky headings report where they are stuck, so measure from the row that follows.
+  const first = heading.nextElementSibling as HTMLElement;
+  pane.scrollTop += first.getBoundingClientRect().top - pane.getBoundingClientRect().top - 102;
+};
+
 // "[anonymous]" and its kind go after the names, not before A.
 const unnamed = (c: CatalogComposer) => Number(c.sort.startsWith('['));
 
@@ -169,7 +180,7 @@ export function CatalogScreen() {
         />
       )}
 
-      <div className="grid flex-1 grid-cols-[292px_340px_minmax(0,1fr)] max-[900px]:grid-cols-[minmax(0,1fr)]">
+      <div className="grid flex-1 grid-cols-[292px_minmax(340px,36%)_minmax(0,1fr)] max-[900px]:grid-cols-[minmax(0,1fr)]">
         <ComposerPane
           list={matching}
           searching={trimmed !== ''}
@@ -205,7 +216,8 @@ export function CatalogScreen() {
             )
           }
           selectedId={workId}
-          linkedId={url.workId}
+          // The work the recordings pane shows, asked for or not, so its row is open and marked.
+          linkedId={workId}
           onSelect={(w) => go(catalogHref(composerId, w.id))}
           hidden={searching || level !== 1}
         />
@@ -326,7 +338,7 @@ function PaneHead({
 }) {
   return (
     <div
-      className={`sticky top-0 z-[3] flex items-baseline gap-[10px] border-b border-rule bg-paper px-[18px] pt-[14px] pb-[10px] ${phone ? 'max-[900px]:relative' : 'max-[900px]:hidden'}`}
+      className={`sticky top-0 z-[3] flex h-[38px] shrink-0 items-center gap-[10px] border-b border-rule bg-paper pl-[18px] max-[900px]:px-4 ${title === 'Recordings' ? 'pr-7' : 'pr-[18px]'} ${phone ? 'max-[900px]:relative' : 'max-[900px]:hidden'}`}
     >
       <span className="font-meta text-[9.5px] tracking-[0.2em] text-muted uppercase">{title}</span>
       {children}
@@ -389,18 +401,40 @@ function ComposerPane({
       <PaneHead title="Composers" count={list.length.toLocaleString('en')}>
         <Link
           href="/catalog/timeline"
-          className="font-meta text-[9.5px] tracking-[0.2em] text-muted uppercase no-underline hover:text-ink"
+          className="font-display text-[13px] text-ink-2 italic underline decoration-rule underline-offset-[3px] hover:text-ink"
         >
           Timeline →
         </Link>
       </PaneHead>
+      {!searching && groups.length > 1 && (
+        <div className="sticky top-[38px] z-[2] flex h-[28px] items-center justify-between border-b border-rule bg-paper px-[18px] font-meta text-[10px] text-muted max-[900px]:static max-[900px]:h-[40px] max-[900px]:justify-start max-[900px]:gap-x-[18px] max-[900px]:overflow-x-auto max-[900px]:px-4 max-[900px]:text-[13px] max-[900px]:[mask-image:linear-gradient(to_right,#000_calc(100%-56px),transparent)]">
+          {groups.map(
+            (g, i) =>
+              // A to Z once each: an accented surname can open a second group for its letter.
+              /^[A-Z]$/.test(g.letter ?? '') &&
+              groups.findIndex((other) => other.letter === g.letter) === i && (
+                <button
+                  key={g.letter}
+                  type="button"
+                  onClick={(e) => toLetter(e.currentTarget, g.letter!)}
+                  className="cursor-pointer py-1 hover:text-ink"
+                >
+                  {g.letter}
+                </button>
+              ),
+          )}
+        </div>
+      )}
       {failure}
       {groups.map((g) => (
         // Keyed by the first composer, not the letter: an accented surname can split a letter in
         // two.
         <Fragment key={g.items[0].id}>
           {g.letter && (
-            <div className="sticky top-[38px] z-[1] bg-paper px-[18px] pt-3 pb-1 font-display text-[15px] text-accent italic max-[900px]:top-0 max-[900px]:px-4">
+            <div
+              data-letter={g.letter}
+              className="sticky top-[66px] z-[1] max-[900px]:scroll-mt-[60px] bg-paper px-[18px] pt-3 pb-1 font-display text-[15px] text-accent italic max-[900px]:top-0 max-[900px]:px-4"
+            >
               {g.letter}
             </div>
           )}
@@ -419,7 +453,11 @@ function ComposerPane({
                   selectedId === c.id ? 'bg-paper text-ink-2' : 'bg-paper-2 text-muted'
                 }`}
               >
-                <ComposerFace name={c.name} image={c.image} />
+                <ComposerFace
+                  // Initials of the name as the row spells it, given name first.
+                  name={searching || unnamed(c) ? c.name : c.sort.split(', ').reverse().join(' ')}
+                  image={c.image}
+                />
               </span>
               <span className="flex min-w-0 flex-col gap-px">
                 <span
@@ -584,7 +622,7 @@ function WorkPane({
             </div>
           </div>
         </div>
-        <div className="mt-[10px] flex flex-wrap gap-x-[14px] gap-y-1">
+        <div className="mt-[10px] flex flex-wrap gap-x-6 gap-y-1">
           <Fact k="Era" v={composer.era ?? '—'} />
           <Fact k="Works" v={loading ? '…' : workCount.toLocaleString()} />
           <Fact k="Playable" v={String(composer.workCount ?? 'not counted')} />
@@ -737,7 +775,7 @@ function LineRow({
           type="button"
           aria-expanded={open}
           onClick={() => setToggled(!open)}
-          className="block w-full cursor-pointer px-[18px] pb-[9px] text-left font-meta text-[10px] text-muted hover:text-ink max-[900px]:px-4"
+          className="block w-full cursor-pointer pr-[18px] pb-[9px] pl-[38px] text-left font-meta text-[10px] tracking-[0.14em] text-muted uppercase hover:text-ink max-[900px]:pr-4 max-[900px]:pl-9"
         >
           {open ? '−' : '+'} {line.others.length} more under {line.system} {line.number}
           {playable > 0 && ` · ${playable} playable`}
@@ -788,12 +826,14 @@ function WorkRow({
       ref={row}
       type="button"
       onClick={() => onSelect(w)}
-      className={`grid w-full scroll-mt-[90px] cursor-pointer grid-cols-[1fr_auto] items-baseline gap-3 px-[18px] py-[9px] text-left hover:bg-paper-2 max-[900px]:px-4 ${
+      className={`grid w-full scroll-mt-[90px] cursor-pointer grid-cols-[1fr_auto] items-baseline gap-3 py-[9px] pr-[18px] pl-[38px] text-left hover:bg-paper-2 max-[900px]:pr-4 max-[900px]:pl-9 ${
         selected ? 'bg-paper-3' : ''
       }`}
     >
       <span
-        className={`min-w-0 font-display text-[16px] leading-[1.2] ${selected ? 'font-semibold' : ''}`}
+        className={`min-w-0 font-display text-[16px] leading-[1.2] ${selected ? 'font-semibold' : ''} ${
+          w.availability === 'playable' ? '' : 'text-muted'
+        }`}
       >
         {w.title ?? <Uncached />}
         {w.nickname && (
@@ -806,8 +846,7 @@ function WorkRow({
             {creditedAs(composerName, true)}
           </span>
         )}
-        {w.note && <span className="block text-[13px] text-muted italic">{w.note}</span>}
-        <span className="mt-[2px] flex items-baseline gap-2 font-meta text-[9.5px] tracking-[0.1em] text-muted uppercase">
+        <span className="mt-[2px] flex items-baseline gap-2 font-meta text-[10px] tracking-[0.1em] text-muted uppercase">
           {[
             reference,
             w.year,
@@ -816,22 +855,30 @@ function WorkRow({
             .filter(Boolean)
             .join(' · ')}
         </span>
-      </span>
-      <span className="flex flex-col items-end font-display text-[12px] whitespace-nowrap text-muted italic">
-        {w.availability === 'playable' ? (
-          <span>
-            <b className="font-semibold text-ink-2 not-italic">{w.recordingCount}</b> rec.
-          </span>
-        ) : (
-          <span>
-            {w.availability === 'unmatched'
-              ? 'not on Spotify yet'
-              : w.availability === 'held_back'
-                ? 'not confirmed as classical'
-                : 'no recording known'}
+        {/* Under the title, so a status never squeezes it onto another line. */}
+        {(w.note || w.availability !== 'playable' || !w.inMusicBrainz) && (
+          <span className="block text-[12.5px] font-normal text-muted italic">
+            {[
+              w.note,
+              w.availability === 'unmatched' && 'not on Spotify yet',
+              w.availability === 'held_back' && 'not confirmed as classical',
+              w.availability !== 'playable' &&
+                w.availability !== 'unmatched' &&
+                w.availability !== 'held_back' &&
+                'no recording known',
+              !w.inMusicBrainz && 'not in MusicBrainz',
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           </span>
         )}
-        {!w.inMusicBrainz && <span className="text-accent">not in MusicBrainz</span>}
+      </span>
+      <span className="font-display text-[12px] whitespace-nowrap text-muted italic">
+        {w.availability === 'playable' && (
+          <>
+            <b className="font-semibold text-ink-2 not-italic">{w.recordingCount}</b> rec.
+          </>
+        )}
       </span>
     </button>
   );

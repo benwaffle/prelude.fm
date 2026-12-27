@@ -64,12 +64,11 @@ export function portraitOf(
 }
 
 export function initialsOf(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((w) => w[0])
+  // First and last name: "JB" for Johann Sebastian Bach, not his two given names.
+  const words = name.split(/\s+/).filter(Boolean);
+  return [words[0], words.length > 1 ? words.at(-1) : '']
+    .map((w) => w?.[0] ?? '')
     .join('')
-    .slice(0, 2)
     .toUpperCase();
 }
 

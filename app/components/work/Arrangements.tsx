@@ -29,24 +29,29 @@ export function Arrangements({
     );
   }
   if (query.data.length === 0) return null;
-  const tiles = query.data.map((recording) => (
-    <RecordingTile
-      key={`${recording.workId} ${recording.recordingId}`}
-      workId={recording.workId}
-      recording={recording}
-      layout={layout}
-      badge={recording.version && <Badge>{recording.version}</Badge>}
-    />
-  ));
+  const tiles = (as: 'grid' | 'row') =>
+    query.data.map((recording) => (
+      <RecordingTile
+        key={`${recording.workId} ${recording.recordingId}`}
+        workId={recording.workId}
+        recording={recording}
+        layout={as}
+        badge={recording.version && <Badge>{recording.version}</Badge>}
+      />
+    ));
   return (
     <section className={layout === 'grid' ? 'pt-[30px] pb-[6px]' : undefined}>
       {heading(query.data.length)}
       {layout === 'row' ? (
-        tiles
+        tiles('row')
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-[22px] pt-[18px] pb-1 max-[900px]:grid-cols-[repeat(auto-fill,minmax(118px,1fr))] max-[900px]:gap-[14px]">
-          {tiles}
-        </div>
+        <>
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-[22px] pt-[18px] pb-1 max-[900px]:hidden">
+            {tiles('grid')}
+          </div>
+          {/* A phone lists them, as it does the other recordings. */}
+          <div className="-mx-4 pt-2 min-[901px]:hidden">{tiles('row')}</div>
+        </>
       )}
     </section>
   );

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useMemo } from 'react';
 import type { CatalogComposer } from '@/lib/library-types';
 import { useServerQuery } from '@/lib/use-server-query';
+import { useLibrary } from '@/lib/library-context';
 import { useNavSearch } from '../AppShell';
 import { LoadFailure } from '../LoadFailure';
 import { readComposers } from './catalog-api';
@@ -28,7 +29,7 @@ const STRETCHES: [from: number, to: number, title: string, short: string][] = [
 ];
 
 const COLUMNS =
-  'grid grid-cols-[290px_minmax(0,1fr)] gap-4 max-[900px]:grid-cols-[44%_minmax(0,1fr)] max-[900px]:gap-3';
+  'grid grid-cols-[290px_minmax(0,1fr)] gap-4 max-[900px]:grid-cols-[38%_minmax(0,1fr)] max-[900px]:gap-3';
 
 const openEnded = (c: Dated) => c.died === null && THIS_YEAR - c.born <= MAY_BE_LIVING_YEARS;
 const endOf = (c: Dated) => c.died ?? (openEnded(c) ? THIS_YEAR : c.born);
@@ -36,6 +37,8 @@ const endOf = (c: Dated) => c.died ?? (openEnded(c) ? THIS_YEAR : c.born);
 /** Every listed composer's life, oldest first. */
 export function ComposerTimeline() {
   const { query } = useNavSearch();
+  const { works } = useLibrary();
+  const inLibrary = useMemo(() => new Set(works.map((w) => w.composerId)), [works]);
   const composers = useServerQuery(readComposers, []);
   const all = useMemo(
     () => (composers.status === 'ready' ? composers.data.composers : []),
@@ -60,6 +63,11 @@ export function ComposerTimeline() {
           <span className="text-[13px] tracking-normal">←</span> Composers
         </Link>
         <h1 className="m-0 font-display text-[22px] font-medium italic">Composers through time</h1>
+        {works.length > 0 && (
+          <span className="inline-flex items-center gap-[6px] font-meta text-[10px] text-muted">
+            <span className="h-[8px] w-5 rounded-[2px] bg-accent" /> in your library
+          </span>
+        )}
         {composers.status === 'ready' && (
           <nav className="no-bar ml-auto flex gap-3 overflow-x-auto font-meta text-[10px] tracking-[0.08em] whitespace-nowrap text-muted max-[900px]:ml-0 max-[900px]:w-full">
             {STRETCHES.map(([, , title, short]) => (
@@ -84,6 +92,7 @@ export function ComposerTimeline() {
             <Stretch
               key={title}
               id={short}
+              inLibrary={inLibrary}
               title={title}
               // The axis spans everyone in the stretch, not just the search, so bars don't jump
               // while typing.
@@ -124,11 +133,13 @@ export function ComposerTimeline() {
 
 function Stretch({
   id,
+  inLibrary,
   title,
   everyone,
   shown,
 }: {
   id: string;
+  inLibrary: Set<string | null>;
   title: string;
   everyone: Dated[];
   shown: Dated[];
@@ -150,7 +161,8 @@ function Stretch({
         className={`${COLUMNS} sticky top-[114px] z-[2] items-end border-b border-rule bg-paper pt-2 pb-1 max-[900px]:top-[58px]`}
       >
         <h2 className="m-0 font-display text-[17px] font-medium">
-          {title}
+          <span className="max-[900px]:hidden">{title}</span>
+          <span className="min-[901px]:hidden">{id}</span>
           <span className="ml-2 font-meta text-[9.5px] tracking-[0.12em] text-muted uppercase">
             {shown.length}
           </span>
@@ -168,7 +180,7 @@ function Stretch({
         </div>
       </div>
       {shown.map((c) => (
-        <LifeRow key={c.id} composer={c} at={at} ticks={ticks} />
+        <LifeRow key={c.id} composer={c} mine={inLibrary.has(c.id)} at={at} ticks={ticks} />
       ))}
     </section>
   );
@@ -176,10 +188,13 @@ function Stretch({
 
 function LifeRow({
   composer: c,
+  mine,
   at,
   ticks,
 }: {
   composer: Dated;
+  /** A composer the listener has liked something by. */
+  mine: boolean;
   at: (year: number) => number;
   ticks: number[];
 }) {
@@ -196,7 +211,9 @@ function LifeRow({
       className={`${COLUMNS} group h-[26px] items-center max-[900px]:h-[40px] text-ink no-underline hover:bg-paper-2`}
     >
       <span className="flex min-w-0 items-baseline gap-2 max-[900px]:flex-col max-[900px]:gap-[3px]">
-        <span className="max-w-full min-w-0 truncate font-display text-[15px] leading-none">
+        <span
+          className={`max-w-full min-w-0 truncate font-display text-[15px] leading-none ${mine ? 'font-bold' : ''}`}
+        >
           {c.name}
         </span>
         <span className="shrink-0 font-meta text-[9.5px] text-muted tabular-nums">{years}</span>
@@ -206,7 +223,7 @@ function LifeRow({
           <span
             key={year}
             aria-hidden
-            className="absolute inset-y-0 w-px bg-rule/50"
+            className="absolute inset-y-0 w-px bg-rule/40"
             style={{ left: `${at(year)}%` }}
           />
         ))}
@@ -218,7 +235,7 @@ function LifeRow({
           />
         ) : (
           <span
-            className={`absolute top-1/2 h-[10px] min-w-[3px] -translate-y-1/2 rounded-[2px] bg-accent/70 group-hover:bg-accent ${
+            className={`absolute top-1/2 h-[10px] min-w-[3px] -translate-y-1/2 rounded-[2px] group-hover:bg-accent ${mine ? 'bg-accent' : 'bg-rule'} ${
               open
                 ? 'rounded-r-none [mask-image:linear-gradient(to_right,black_75%,transparent)]'
                 : ''
