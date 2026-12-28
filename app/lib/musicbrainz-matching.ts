@@ -16,6 +16,8 @@ export type AlbumTrack = {
   trackNumber: number;
   durationMs: number;
   isrc: string | null;
+  /** Narrows a title search. */
+  artistNames?: string[];
 };
 
 // 5s when identifying a release. 15s when anchoring to an identified one: the whole tracklist is
@@ -28,6 +30,7 @@ export const POSITION_TOLERANCE_MS = 15_000;
 const MIN_TIMED_FRACTION = 0.8;
 
 const MAX_CANDIDATES = 4;
+const MAX_SEARCH_ARTISTS = 5;
 
 export type ReleaseMatch = {
   releaseMbid: string;
@@ -88,6 +91,18 @@ async function interchangeable(
   return { same: sets[0].length > 0 && sets.every((set) => set.join('|') === first), requests };
 }
 
+/** Whoever is credited on most of the album; an opera's one-scene singers would drown them out. */
+function mainArtists(tracks: AlbumTrack[]): string[] {
+  const credited = new Map<string, number>();
+  for (const name of tracks.flatMap((track) => track.artistNames ?? [])) {
+    credited.set(name, (credited.get(name) ?? 0) + 1);
+  }
+  return [...credited]
+    .sort(([, left], [, right]) => right - left)
+    .slice(0, MAX_SEARCH_ARTISTS)
+    .map(([name]) => name);
+}
+
 // MusicBrainz's own link from a release to this Spotify album first: it states the identity, where
 // a barcode or a title only suggests it. Then barcode, then title and track count narrow, and
 // durations decide.
@@ -137,23 +152,27 @@ export async function findReleaseForAlbum(
     }
   }
 
-  const shortlist = await source.searchReleases(album.title, tracks.length);
+  const shortlist = await source.searchReleases(album.title, tracks.length, mainArtists(tracks));
   requests += requestsSpent(shortlist);
 
-  const fits: string[] = [];
+  const fits = new Map<string, string>();
   for (const candidate of shortlist.slice(0, MAX_CANDIDATES)) {
     const release = await source.releaseWithRecordings(candidate);
     requests += requestsSpent(release);
-    if (release && releaseFitsAlbum(tracks, release)) fits.push(candidate);
-    // Two releases that both fit are two editions; choosing between them would be a coin toss.
-    if (fits.length > 1) break;
+    if (!release || !releaseFitsAlbum(tracks, release)) continue;
+    // Editions of the same recordings are one answer, as they are under one barcode.
+    const recordings = release.tracks.map((track) => track.recording.id).join('|');
+    if (!fits.has(recordings)) fits.set(recordings, candidate);
+    // Two that differ are two editions; choosing between them would be a coin toss.
+    if (fits.size > 1) break;
   }
 
-  if (fits.length === 1) {
-    return { releaseMbid: fits[0], matchedBy: 'title_duration', requests };
+  const candidates = [...fits.values()];
+  if (candidates.length === 1) {
+    return { releaseMbid: candidates[0], matchedBy: 'title_duration', requests };
   }
-  if (fits.length > 1) {
-    return { releaseMbid: null, reason: 'ambiguous', candidates: fits, requests };
+  if (candidates.length > 1) {
+    return { releaseMbid: null, reason: 'ambiguous', candidates, requests };
   }
   return {
     releaseMbid: null,

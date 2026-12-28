@@ -171,12 +171,12 @@ test('what the tables lack is asked of the web service, and only that', async ()
       ['GBAAA0000009', 'web-GBAAA0000009'],
     ]),
   );
-  await source.searchReleases('Mozart', 2);
+  await source.searchReleases('Mozart', 2, ['Mozart']);
   assert.deepEqual(web.calls, [
     'releaseWithRecordings("release-2")',
     'releasesByBarcode("999")',
     'recordingsByIsrc(["GBAAA0000009"])',
-    'searchReleases("Mozart", 2)',
+    'searchReleases("Mozart", 2, ["Mozart"])',
   ]);
 });
 

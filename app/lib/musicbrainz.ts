@@ -6,6 +6,7 @@ import {
   type MusicBrainzChannel,
 } from './musicbrainz-gateway';
 import { normalizeIsrc } from './isrc';
+import { titleWords } from './release-seed';
 import type {
   MbArtist,
   MbCredit,
@@ -154,17 +155,31 @@ export async function findReleasesByBarcode(
     .map((release) => release.id);
 }
 
-// For releases MusicBrainz holds without a barcode. Fuzzy, so the caller confirms durations before
-// believing it.
+// For releases MusicBrainz holds under another edition's barcode, or none. Any of the title's words
+// may match: Spotify's "Handel: Il trionfo del Tempo e del disinganno, HWV 46a" is MusicBrainz's
+// "Il trionfo del Tempo e del Disinganno". One of the artists has to. Fuzzy, so the caller confirms
+// durations before believing it.
+export function releaseSearchQuery(
+  title: string,
+  trackCount: number,
+  artistNames: string[],
+): string | null {
+  // Words only: punctuation is dropped, so nothing in the query needs escaping.
+  const words = titleWords(title).join(' ');
+  if (!words) return null;
+  const artists = titleWords(artistNames.join(' ')).join(' ');
+  return `+release:(${words}) +tracks:${trackCount}${artists ? ` +artist:(${artists})` : ''}`;
+}
+
 export async function searchReleasesByTitle(
   title: string,
   trackCount: number,
+  artistNames: string[],
   channel: MusicBrainzChannel = DEFAULT_CHANNEL,
   onAttempt?: OnMbAttempt,
 ): Promise<string[]> {
-  const quoted = luceneQuote(title);
-  if (!quoted) return [];
-  const query = `release:${quoted} AND tracks:${trackCount}`;
+  const query = releaseSearchQuery(title, trackCount, artistNames);
+  if (!query) return [];
   const result = await mbGet<{ releases?: { id: string; score?: number }[] }>(
     `/release?query=${encodeURIComponent(query)}&fmt=json&limit=10`,
     channel,
@@ -397,8 +412,8 @@ export function musicBrainzApi(
   return {
     name: `musicbrainz-api:${channel}`,
     releasesByBarcode: (barcode) => findReleasesByBarcode(barcode, channel, onAttempt),
-    searchReleases: (title, trackCount) =>
-      searchReleasesByTitle(title, trackCount, channel, onAttempt),
+    searchReleases: (title, trackCount, artistNames) =>
+      searchReleasesByTitle(title, trackCount, artistNames, channel, onAttempt),
     releaseWithRecordings: (releaseId) => getReleaseWithRecordings(releaseId, channel, onAttempt),
     releaseRecordingIds: (releaseId) => getReleaseRecordingIds(releaseId, channel, onAttempt),
     recordingsByIsrc: (isrcs) => findRecordingsByIsrcs(isrcs, channel, onAttempt),

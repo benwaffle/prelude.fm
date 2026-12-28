@@ -441,6 +441,57 @@ test('an album track naming the work by catalogue number joins its card, in albu
   assert.ok(works[0].gaps.includes('recording-unanchored'));
 });
 
+test('a recording MusicBrainz relates to no work keeps its own title on the card', async () => {
+  await addUnlinkedRondo('Piano Sonata No. 16 in C Major, K. 545: III. Rondo. Allegretto');
+  await db.insert(schema.mbRecording).values({
+    mbid: 'rec-loose',
+    title: 'Piano Sonata no. 16: Rondo (Allegretto)',
+    length: 180_000,
+    detail: 'full',
+  });
+  await db.insert(schema.trackRecording).values({
+    spotifyTrackId: 'track-iii',
+    recordingMbid: 'rec-loose',
+    isrc: null,
+    matchedBy: 'release_position',
+  });
+  const { works } = await view(['track-i', 'track-ii', 'track-iii']);
+  assert.equal(works.length, 1);
+  const rondo = works[0].movements.at(-1)!;
+  assert.deepEqual([rondo.name, rondo.roman, rondo.unnamed], ['Rondo (Allegretto)', '', false]);
+  assert.ok(works[0].gaps.includes('recording-work-missing'));
+
+  const { withUnlinkedAlbumMates } = await import('@/lib/musicbrainz-work-queries');
+  assert.ok((await withUnlinkedAlbumMates(['track-i'], 'sonata')).includes('track-iii'));
+});
+
+test("Spotify's artists are named where MusicBrainz credits nobody, without the composer", async () => {
+  await db.delete(schema.mbRecordingCredit);
+  await db
+    .update(schema.mbArtist)
+    .set({ spotifyArtistId: 'sp-mozart' })
+    .where(eq(schema.mbArtist.mbid, 'mozart'));
+  await db.insert(schema.spotifyArtist).values([
+    { spotifyId: 'sp-mozart', name: 'W. A. Mozart' },
+    { spotifyId: 'sp-pianist', name: 'A Pianist' },
+    { spotifyId: 'sp-guest', name: 'A Guest' },
+  ]);
+  const credit = (spotifyTrackId: string, spotifyArtistId: string) => ({
+    spotifyTrackId,
+    spotifyArtistId,
+  });
+  await db
+    .insert(schema.trackArtists)
+    .values([
+      credit('track-i', 'sp-mozart'),
+      credit('track-ii', 'sp-mozart'),
+      credit('track-i', 'sp-pianist'),
+      credit('track-ii', 'sp-pianist'),
+    ]);
+  const { works } = await view(['track-i', 'track-ii']);
+  assert.deepEqual([works[0].performer, works[0].ensemble], ['A Pianist', null]);
+});
+
 test('an album track naming another catalogue number keeps its album card', async () => {
   await addUnlinkedRondo('Piano Sonata No. 15 in C Major, K. 5450: III. Rondo');
   const { works } = await view(['track-i', 'track-ii', 'track-iii']);
@@ -1155,6 +1206,45 @@ test('a proposal stands in for a recording MusicBrainz relates to no work, unles
     .set({ status: 'dismissed' })
     .where(eq(schema.mbWorkProposal.recordingMbid, 'rec-iii'));
   assert.ok(!(await findProviderTracksForWork('sonata')).includes('track-iii'));
+});
+
+test('our track link outlives the recording being found, until MusicBrainz relates it to a work', async () => {
+  await addUnlinkedRondo('Piano Sonata No. 16: III. Rondo');
+  await db
+    .insert(schema.trackWorkLink)
+    .values({ spotifyTrackId: 'track-iii', workMbid: 'part-iii', requests: 0 });
+  await db.insert(schema.mbRecording).values({
+    mbid: 'rec-loose',
+    title: 'Rondo',
+    length: 180_000,
+    detail: 'full',
+  });
+  await db.insert(schema.trackRecording).values({
+    spotifyTrackId: 'track-iii',
+    recordingMbid: 'rec-loose',
+    isrc: null,
+    matchedBy: 'release_position',
+  });
+  // A guess at the recording's work does not outrank the link.
+  await db.insert(schema.mbWorkProposal).values({
+    recordingMbid: 'rec-loose',
+    workMbid: 'part-ii',
+    proposal: { workMbid: 'part-ii', confidence: 'medium' } as never,
+    requests: 0,
+  });
+  const { heldWorkLinks } = await import('@/lib/db/held-work-links');
+  const held = async () =>
+    (await heldWorkLinks({ tracks: ['track-iii'] })).map((link) => [
+      link.recordingMbid,
+      link.workMbid,
+      link.linkedBy,
+    ]);
+  assert.deepEqual(await held(), [['rec-loose', 'part-iii', 'prelude']]);
+
+  await db
+    .insert(schema.mbRecordingWork)
+    .values({ recordingMbid: 'rec-loose', workMbid: 'part-i' });
+  assert.deepEqual(await held(), [['rec-loose', 'part-i', 'musicbrainz']]);
 });
 
 test('an approved proposal replaces a MusicBrainz relation it disagrees with', async () => {

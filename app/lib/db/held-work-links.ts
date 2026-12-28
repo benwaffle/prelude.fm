@@ -3,8 +3,8 @@ import { db, type DatabaseExecutor } from './index';
 import { jsonList } from './chunked';
 import { mbRecordingWork, mbWorkProposal, trackRecording, trackWorkLink } from './schema';
 
-// MusicBrainz relations first; our own link (an undismissed `mb_work_proposal`, or
-// `track_work_link` for a track with no recording) only where MusicBrainz has none. An approved
+// MusicBrainz relations first; our own link only where MusicBrainz has none: `track_work_link`, which
+// is always high confidence, then an undismissed `mb_work_proposal`, which may be a guess. An approved
 // proposal also replaces a MusicBrainz relation, for one MusicBrainz has wrong (a Handel recording
 // filed under Mozart). Every reader asks this, so none can disagree.
 
@@ -24,6 +24,7 @@ export type HeldWorkLinkScope = { tracks: Iterable<string> } | { works: SQL };
 const proposedWorkMbid = sql<string>`${mbWorkProposal.workMbid}`;
 const proposedConfidence = sql`json_extract(${mbWorkProposal.proposal}, '$.confidence')`;
 const approved = sql`${mbWorkProposal.status} = 'approved' and ${proposedWorkMbid} is not null`;
+const relatedByMusicBrainz = sql`exists (select 1 from ${mbRecordingWork} where ${mbRecordingWork.recordingMbid} = ${trackRecording.recordingMbid})`;
 
 function inScope(
   scope: HeldWorkLinkScope | undefined,
@@ -92,7 +93,7 @@ export function heldWorkLinks(
       and(
         ne(mbWorkProposal.status, 'dismissed'),
         isNotNull(proposedWorkMbid),
-        sql`(${approved} or not exists (select 1 from ${mbRecordingWork} where ${mbRecordingWork.recordingMbid} = ${trackRecording.recordingMbid}))`,
+        sql`(${approved} or not (${relatedByMusicBrainz} or exists (select 1 from ${trackWorkLink} where ${trackWorkLink.spotifyTrackId} = ${trackRecording.spotifyTrackId} and ${trackWorkLink.workMbid} is not null)))`,
         inScope(scope, trackRecording.spotifyTrackId, proposedWorkMbid),
       ),
     );
@@ -101,17 +102,19 @@ export function heldWorkLinks(
     .select(
       columns(
         trackWorkLink.spotifyTrackId,
-        sql`null`,
+        trackRecording.recordingMbid,
         trackWorkLink.workMbid,
         'prelude',
         sql`'high'`,
       ),
     )
     .from(trackWorkLink)
+    .leftJoin(trackRecording, eq(trackRecording.spotifyTrackId, trackWorkLink.spotifyTrackId))
     .where(
       and(
         isNotNull(trackWorkLink.workMbid),
-        sql`not exists (select 1 from ${trackRecording} where ${trackRecording.spotifyTrackId} = ${trackWorkLink.spotifyTrackId})`,
+        sql`not ${relatedByMusicBrainz}`,
+        sql`not exists (select 1 from ${mbWorkProposal} where ${mbWorkProposal.recordingMbid} = ${trackRecording.recordingMbid} and ${approved})`,
         inScope(scope, trackWorkLink.spotifyTrackId, trackWorkLink.workMbid),
       ),
     );

@@ -1,7 +1,9 @@
 import {
   creditLine,
+  creditsOfMost,
   hasPerformingCredits,
   performingCredits,
+  providerCreditLine,
   type StoredCredit,
 } from './musicbrainz-credits';
 import {
@@ -15,6 +17,7 @@ import {
   type LibraryWork,
   type Movement,
 } from './prelude';
+import { looseName } from './release-seed';
 import { issueOf, separatePerformances } from './musicbrainz-performances';
 import type {
   AlbumTrack,
@@ -84,7 +87,7 @@ type CardMember = {
   occurrence: ProjectedProviderOccurrence;
 };
 
-function storedCredits(recording: ProjectedRecording): StoredCredit[] {
+function storedCredits(recording: Pick<ProjectedRecording, 'credits'>): StoredCredit[] {
   return recording.credits.flatMap((credit) => {
     const name = credit.creditedName ?? credit.name;
     return name
@@ -98,6 +101,13 @@ function storedCredits(recording: ProjectedRecording): StoredCredit[] {
         ]
       : [];
   });
+}
+
+// Spotify credits the composer beside the performers, sometimes from a second page of the same name.
+function isComposerOf(composer: ProjectedRecordingWork['composer']) {
+  const names = [composer?.name, composer?.creditedName].map((name) => name && looseName(name));
+  return (artist: { spotifyArtistId: string; name: string }) =>
+    artist.spotifyArtistId === composer?.spotifyArtistId || names.includes(looseName(artist.name));
 }
 
 // The part directly under the card's work: "III. Sequenz" for its "a. Dies irae".
@@ -208,10 +218,21 @@ export function musicBrainzLibraryView(
         left.occurrence.trackNumber - right.occurrence.trackNumber,
     );
     const head = ordered[0];
-    const credits = performingCredits(storedCredits(head.recording));
+    const credits = performingCredits(
+      creditsOfMost([
+        ...ordered.map((member) => storedCredits(member.recording)),
+        ...unlinked.map((track) => (track.recording ? storedCredits(track.recording) : [])),
+      ]),
+    );
     const { performer, ensemble } = hasPerformingCredits(credits)
       ? creditLine(credits)
-      : { performer: null, ensemble: null };
+      : {
+          performer: providerCreditLine(
+            [...ordered, ...unlinked].map(({ occurrence }) => occurrence.providerArtists),
+            isComposerOf(head.work.composer),
+          ),
+          ensemble: null,
+        };
 
     // MusicBrainz sometimes relates every movement's recording to the whole work; such a track is
     // named by its own title, no numeral.
@@ -264,8 +285,10 @@ export function musicBrainzLibraryView(
         n: 0,
         position: 0,
         roman: '',
-        name: trackNameWithin(track.occurrence.providerTitle, foldedBy),
-        unnamed: true,
+        name: track.recording?.title
+          ? programmeMovementName(track.recording.title, head.work.title, '')
+          : trackNameWithin(track.occurrence.providerTitle, foldedBy),
+        unnamed: !track.recording?.title,
         section: null,
         missing: false,
         durationMs: track.occurrence.durationMs,

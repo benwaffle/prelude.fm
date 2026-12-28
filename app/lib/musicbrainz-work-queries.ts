@@ -2,7 +2,13 @@ import { and, eq, exists, isNotNull, notExists, notInArray, or, sql } from 'driz
 import { db, type DatabaseExecutor } from './db';
 import { jsonList } from './db/chunked';
 import { heldWorkLinks } from './db/held-work-links';
-import { mbWorkCatalogue, spotifyTrack, trackRecording, trackWorkLink } from './db/schema';
+import {
+  mbRecordingWork,
+  mbWorkCatalogue,
+  spotifyTrack,
+  trackRecording,
+  trackWorkLink,
+} from './db/schema';
 import { lineageOf, selectWorks, subtreeOf } from './db/work-tree-sql';
 import { ancestry } from './musicbrainz-work-tree';
 
@@ -45,7 +51,7 @@ export async function findAlbumMateTrackIds(
   return Array.from(new Set([...spotifyTrackIds, ...mates.map((mate) => mate.spotifyId)]));
 }
 
-// Album-mates MusicBrainz knows nothing of that name the work's catalogue number in their title: the
+// Album-mates MusicBrainz relates to no work that name the work's catalogue number in their title: the
 // card folds them in, so the work page shows the whole performance as the library does.
 export async function withUnlinkedAlbumMates(
   spotifyTrackIds: string[],
@@ -64,6 +70,10 @@ export async function withUnlinkedAlbumMates(
           database
             .select({ one: sql`1` })
             .from(trackRecording)
+            .innerJoin(
+              mbRecordingWork,
+              eq(mbRecordingWork.recordingMbid, trackRecording.recordingMbid),
+            )
             .where(eq(trackRecording.spotifyTrackId, spotifyTrack.spotifyId)),
         ),
         exists(

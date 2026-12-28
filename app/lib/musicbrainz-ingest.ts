@@ -11,7 +11,9 @@ import {
   mbRelease,
   mbReleaseTrack,
   spotifyAlbum,
+  spotifyArtist,
   spotifyTrack,
+  trackArtists,
   trackRecording,
 } from './db/schema';
 import {
@@ -74,6 +76,11 @@ function albumTracks(albumId: string) {
       trackNumber: spotifyTrack.trackNumber,
       durationMs: spotifyTrack.durationMs,
       isrc: spotifyTrack.isrc,
+      artistNames: sql<string>`(select json_group_array(${spotifyArtist.name}) from ${trackArtists}
+        join ${spotifyArtist} on ${spotifyArtist.spotifyId} = ${trackArtists.spotifyArtistId}
+        where ${trackArtists.spotifyTrackId} = ${spotifyTrack.spotifyId})`.mapWith(
+        (names: string): string[] => JSON.parse(names),
+      ),
     })
     .from(spotifyTrack)
     .where(eq(spotifyTrack.spotifyAlbumId, albumId));

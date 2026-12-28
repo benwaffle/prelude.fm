@@ -186,9 +186,19 @@ export function quotedIncipits(title: string): string[] {
 
 function sharedIncipit(target: string, candidateNames: string[]): string | undefined {
   const theirs = candidateNames.flatMap(quotedIncipits).map((quote) => nameWords(quote).join(' '));
+  // MusicBrainz often names a number by its opening words alone, unquoted and cut short: "Io
+  // sperai" for "Io sperai trovar nel vero". One word ("Aria") says nothing.
+  const openings = candidateNames
+    .filter((name) => name.includes(':'))
+    .map((name) => nameWords(lastSection(name).replace(/\(.*\)/, '')))
+    .filter((words) => words.length >= 2)
+    .map((words) => words.join(' '));
   return quotedIncipits(target).find((quote) => {
     const words = nameWords(quote).join(' ');
-    return theirs.some((other) => other === words || other.startsWith(`${words} `));
+    return (
+      theirs.some((other) => other === words || other.startsWith(`${words} `)) ||
+      openings.some((opening) => words === opening || words.startsWith(`${opening} `))
+    );
   });
 }
 
@@ -429,7 +439,7 @@ function reasonsFor(scored: ScoredCandidate): string[] {
   if (signals.sharedNumbers.length > 0) {
     reasons.push(`Both titles say ${signals.sharedNumbers.join(', ')}.`);
   }
-  if (signals.incipit) reasons.push(`Both titles quote “${signals.incipit}”.`);
+  if (signals.incipit) reasons.push(`Both titles have “${signals.incipit}”.`);
   reasons.push(
     signals.titleScore >= 0.8
       ? 'The titles agree closely.'

@@ -167,9 +167,26 @@ test('an opera number is high confidence when both titles quote its opening word
   });
   const proposal = proposeWork(track, [duet]);
   assert.equal(proposal?.confidence, 'high');
-  assert.ok(proposal?.reasons.includes('Both titles quote “Son nata a lagrimar”.'));
+  assert.ok(proposal?.reasons.includes('Both titles have “Son nata a lagrimar”.'));
   // Without the composer the quote alone proposes nothing.
   assert.equal(proposeWork({ ...track, artistNames: ['Emmanuelle Haïm'] }, [duet]), null);
+});
+
+test('an unquoted, cut-short opening is the same opera number; one shared word is not', () => {
+  const track = target({
+    title:
+      'Il trionfo del Tempo e del Disinganno, HWV 46a, Pt. 2: Aria. "Io sperai trovar nel vero" (Bellezza)',
+    artistNames: ['George Frideric Handel'],
+  });
+  const part = (name: string) =>
+    candidate({
+      workMbid: name,
+      title: `Il trionfo del Tempo e del Disinganno, HWV 46a: ${name}`,
+      composerName: 'George Frideric Handel',
+    });
+  assert.equal(proposeWork(track, [part('Io sperai')])?.confidence, 'high');
+  assert.notEqual(proposeWork(track, [part('Io')])?.confidence, 'high');
+  assert.notEqual(proposeWork(track, [part('Io sperai altro')])?.confidence, 'high');
 });
 
 test('a near tie is downgraded and says which other work fits', () => {

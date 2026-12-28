@@ -35,6 +35,8 @@ export type ProviderTrackFact = {
   trackNumber: number;
   durationMs: number;
   popularity: number | null;
+  /** As Spotify credits them, without anyone who died before recording; its order is not stored. */
+  artists?: { spotifyArtistId: string; name: string }[];
 };
 
 export type AcceptedAnchorFact = {
@@ -95,6 +97,7 @@ export type MbArtistFact = {
   beginYear: number | null;
   endYear: number | null;
   portrait?: string | null;
+  spotifyArtistId?: string | null;
 };
 
 export type MbRecordingCreditFact = {

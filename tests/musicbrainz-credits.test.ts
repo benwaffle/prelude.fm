@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   creditLine,
+  creditsOfMost,
   hasPerformingCredits,
   performingCredits,
+  providerCreditLine,
   type StoredCredit,
 } from '../app/lib/musicbrainz-credits';
 
@@ -125,5 +127,39 @@ test('a recording with only production credits has nothing to say about performe
   assert.equal(
     hasPerformingCredits(performingCredits([credit('instrument', 'Someone', 'piano')])),
     true,
+  );
+});
+
+test("an opera's card names who is on most of it, not who sings first", () => {
+  const conductor = credit('conductor', 'Emmanuelle Haïm');
+  const line = (tracks: StoredCredit[][]) => creditLine(performingCredits(creditsOfMost(tracks)));
+  const tenor = credit('vocal', 'Pavol Breslik');
+  const soprano = credit('vocal', 'Natalie Dessay');
+  assert.deepEqual(line([[conductor, tenor], [conductor, soprano], [conductor, soprano], []]), {
+    performer: 'Emmanuelle Haïm',
+    ensemble: null,
+  });
+  assert.equal(line([[tenor], [soprano], [soprano]]).performer, 'Natalie Dessay');
+  // Nobody on half of it: the first track's singer, as before.
+  assert.equal(
+    line([[tenor], [soprano], [credit('vocal', 'Sonia Prina')]]).performer,
+    'Pavol Breslik',
+  );
+  assert.deepEqual(creditsOfMost([[], []]), []);
+});
+
+test('a long Spotify credit is cut and says so', () => {
+  const artists = ['A', 'B', 'C', 'D', 'E'].map((name) => ({ spotifyArtistId: name, name }));
+  assert.equal(
+    providerCreditLine([artists], () => false),
+    'A, B, C and 2 more',
+  );
+  assert.equal(
+    providerCreditLine([artists.slice(0, 2)], ({ name }) => name === 'A'),
+    'B',
+  );
+  assert.equal(
+    providerCreditLine([[]], () => false),
+    null,
   );
 });

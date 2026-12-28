@@ -63,6 +63,7 @@ export type ProjectedComposer = {
   beginYear: number | null;
   endYear: number | null;
   portrait: string | null;
+  spotifyArtistId: string | null;
   /** Arranged this work, a folk tune, rather than composed it. */
   arrangedTraditional: boolean;
 };
@@ -144,6 +145,8 @@ export type UnresolvedLibraryTrack = {
 export type AlbumTrack = {
   occurrence: ProjectedProviderOccurrence;
   listedComposer: string | null;
+  /** Set where MusicBrainz has the recording but relates it to no work. */
+  recording: Pick<ProjectedRecording, 'title' | 'credits'> | null;
   gaps: MusicBrainzGap[];
 };
 
@@ -353,6 +356,7 @@ export function projectMusicBrainzLibrary(
       albumTracks.push({
         occurrence,
         listedComposer: classification?.listedComposer ?? null,
+        recording: null,
         gaps,
       });
       accountingByTrack.set(spotifyTrackId, {
@@ -389,6 +393,7 @@ export function projectMusicBrainzLibrary(
           occurrence,
           listedComposer:
             classificationByTrack.get(occurrence.spotifyTrackId)?.listedComposer ?? null,
+          recording,
           gaps: allGaps,
         });
       }
@@ -625,6 +630,7 @@ function projectRecordingWork(
         beginYear: artist.beginYear,
         endYear: artist.endYear,
         portrait: artist.portrait ?? null,
+        spotifyArtistId: artist.spotifyArtistId ?? null,
         arrangedTraditional: resolved.traditional,
       };
       if (!composer.name) {

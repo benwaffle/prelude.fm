@@ -372,6 +372,9 @@ export const mbArtist = sqliteTable(
     index('mb_artist_details_unread_idx')
       .on(table.mbid)
       .where(sql`sort_name is null`),
+    index('mb_artist_spotify_idx')
+      .on(table.spotifyArtistId)
+      .where(sql`spotify_artist_id is not null`),
   ],
 );
 

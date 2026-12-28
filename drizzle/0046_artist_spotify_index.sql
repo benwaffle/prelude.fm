@@ -1,0 +1,1 @@
+CREATE INDEX `mb_artist_spotify_idx` ON `mb_artist` (`spotify_artist_id`) WHERE spotify_artist_id is not null;

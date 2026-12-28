@@ -63,12 +63,12 @@ function numeralColumn(
   } as CSSProperties;
 }
 
-// Spotify titles an oratorio's tracks "Pt. 1: Aria. …". Where we have only those titles, the part
-// they all name heads them once instead of opening every row. A matched movement that sits between
+// Spotify titles an oratorio's tracks "Pt. 1: Aria. …", as MusicBrainz does recordings it relates to
+// no movement. Where we have only those titles, the part they all name heads them once instead of opening every row. A matched movement that sits between
 // two tracks of a part, in album order, stays under that part's heading.
 function underSpotifyHeadings(movements: Movement[]): Movement[] {
   const parts = movements.map((m) =>
-    m.unnamed && !m.section && !m.missing && m.name.includes(': ')
+    (m.unnamed || !m.roman) && !m.section && !m.missing && m.name.includes(': ')
       ? m.name.slice(0, m.name.indexOf(': '))
       : null,
   );

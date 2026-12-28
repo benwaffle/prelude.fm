@@ -176,11 +176,25 @@ test('a title match whose durations disagree is not the album', async () => {
   assert.equal(match.releaseMbid, null);
 });
 
-test('two editions that both fit are left unmatched rather than guessed between', async () => {
+test('two editions of the same recordings are one answer', async () => {
   const tracks = spotifyTracks([200_000, 300_000, 250_000]);
   const source = fakeSource({
     searchReleases: async () => ['edition-a', 'edition-b'],
     releaseWithRecordings: async (id) => mbRelease(id, [200_000, 300_000, 250_000]),
+  });
+  const match = await findReleaseForAlbum(source, album, tracks);
+  assert.equal(match.releaseMbid, 'edition-a');
+});
+
+test('two different releases that both fit are left unmatched rather than guessed between', async () => {
+  const tracks = spotifyTracks([200_000, 300_000, 250_000]);
+  const source = fakeSource({
+    searchReleases: async () => ['edition-a', 'edition-b'],
+    releaseWithRecordings: async (id) => {
+      const release = mbRelease(id, [200_000, 300_000, 250_000]);
+      release.tracks[0].recording.id = `${id}-r1`;
+      return release;
+    },
   });
   const match = await findReleaseForAlbum(source, album, tracks);
   assert.equal(match.releaseMbid, null);
@@ -358,4 +372,29 @@ test('flattening does not rescue a tracklist in the wrong order', () => {
     { medium: 2, position: 2, length: 100_000 },
   ];
   assert.equal(tracklistAligns(album, shuffled), false);
+});
+
+test('a title search asks for words, since Spotify adds the composer and the catalogue number', async () => {
+  const { releaseSearchQuery } = await import('../app/lib/musicbrainz');
+  assert.equal(
+    releaseSearchQuery('Handel: Il trionfo del Tempo, HWV 46a', 55, ["Le Concert d'Astrée"]),
+    '+release:(handel il trionfo del tempo hwv 46a) +tracks:55 +artist:(le concert d astree)',
+  );
+  assert.equal(releaseSearchQuery('…', 3, []), null);
+});
+
+test('the title search is given whoever is on most of the album', async () => {
+  let asked: string[] = [];
+  const source = fakeSource({
+    searchReleases: async (_title, _count, artistNames) => {
+      asked = artistNames;
+      return [];
+    },
+  });
+  const tracks = spotifyTracks([1_000, 2_000]).map((track, index) => ({
+    ...track,
+    artistNames: index === 0 ? ['Guest', 'Conductor'] : ['Conductor'],
+  }));
+  await findReleaseForAlbum(source, album, tracks);
+  assert.deepEqual(asked, ['Conductor', 'Guest']);
 });

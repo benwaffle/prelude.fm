@@ -24,6 +24,8 @@ export type ProjectedProviderOccurrence = {
   releaseTitle: string | null;
   releaseDate: string | null;
   releaseTrackTitle: string | null;
+  /** Spotify's credits; empty where they were not read. */
+  providerArtists: { spotifyArtistId: string; name: string }[];
   gaps: MusicBrainzGap[];
 };
 
@@ -145,6 +147,7 @@ export function projectOccurrence(
     releaseTitle: release ? nonBlank(release.title) : null,
     releaseDate: release ? nonBlank(release.date) : null,
     releaseTrackTitle: releaseTrack ? nonBlank(releaseTrack.title) : null,
+    providerArtists: track.artists ?? [],
     gaps,
   };
 }

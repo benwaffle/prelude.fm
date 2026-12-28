@@ -79,6 +79,62 @@ export function performingCredits(credits: StoredCredit[]): PerformingCredits {
   return result;
 }
 
+/**
+ * A card's credits: whoever is on at least half of its tracks, the fullest first. The first track alone would
+ * put whoever sings an opera's opening number above its leads.
+ */
+export function creditsOfMost(tracks: StoredCredit[][]): StoredCredit[] {
+  const credited = tracks.filter((credits) => hasPerformingCredits(performingCredits(credits)));
+  const heldBy = (artistMbid: string) =>
+    credited.filter((credits) => credits.some((credit) => credit.artistMbid === artistMbid)).length;
+  const shares = new Map<string, number>();
+  const seen = new Set<string>();
+  const all = credited.flat().filter((credit) => {
+    const key = [credit.artistMbid, credit.role, credit.instrument].join(' ');
+    if (!shares.has(credit.artistMbid)) shares.set(credit.artistMbid, heldBy(credit.artistMbid));
+    return !seen.has(key) && seen.add(key);
+  });
+  const shareOf = (credit: StoredCredit) => shares.get(credit.artistMbid)!;
+  const most = all
+    .filter((credit) => shareOf(credit) * 2 >= credited.length)
+    .sort((a, b) => shareOf(b) - shareOf(a));
+  if (!hasPerformingCredits(performingCredits(most))) return credited[0] ?? [];
+  // A singer on half an opera does not stand above the conductor of all of it.
+  const throughout = most.filter(
+    (credit) =>
+      !SOLOIST_ROLES.has(credit.role) ||
+      CHORAL_INSTRUMENT.test(credit.instrument) ||
+      shareOf(credit) >= shareOf(most[0]) * 0.9,
+  );
+  return hasPerformingCredits(performingCredits(throughout)) ? throughout : most;
+}
+
+/** A choral album can credit fifteen people; the line has room for a few. */
+const MAX_NAMED = 4;
+
+/**
+ * Spotify's credits where MusicBrainz has none: everyone on at least half of the card's tracks.
+ * Spotify gives no roles, so they are listed together rather than one being called the soloist.
+ */
+export function providerCreditLine(
+  tracks: { spotifyArtistId: string; name: string }[][],
+  isComposer: (artist: { spotifyArtistId: string; name: string }) => boolean,
+): string | null {
+  const shares = new Map<string, number>();
+  for (const artist of tracks.flat()) {
+    if (isComposer(artist)) continue;
+    shares.set(artist.name, (shares.get(artist.name) ?? 0) + 1);
+  }
+  const names = [...shares]
+    .filter(([, share]) => share * 2 >= tracks.length)
+    .sort(([, left], [, right]) => right - left)
+    .map(([name]) => name);
+  if (names.length === 0) return null;
+  return names.length <= MAX_NAMED
+    ? names.join(', ')
+    : `${names.slice(0, MAX_NAMED - 1).join(', ')} and ${names.length - MAX_NAMED + 1} more`;
+}
+
 export function hasPerformingCredits(credits: PerformingCredits): boolean {
   return (
     credits.soloists.length > 0 ||

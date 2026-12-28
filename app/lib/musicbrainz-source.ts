@@ -131,7 +131,7 @@ export interface MusicBrainzSource {
 
   // Track count goes in the query: a common title would otherwise return dozens of candidates to
   // rule out.
-  searchReleases(title: string, trackCount: number): Promise<string[]>;
+  searchReleases(title: string, trackCount: number, artistNames: string[]): Promise<string[]>;
 
   /** One coarse read: a single request where per-recording reads would be dozens. */
   releaseWithRecordings(releaseId: string): Promise<MbRelease | null>;

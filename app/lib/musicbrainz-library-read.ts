@@ -1,4 +1,4 @@
-import { and, eq, getTableColumns, inArray } from 'drizzle-orm';
+import { and, eq, getTableColumns, inArray, lt, notExists, sql } from 'drizzle-orm';
 import { db, type DatabaseExecutor } from './db';
 import { forChunks } from './db/chunked';
 import { packed } from './db/packed';
@@ -13,6 +13,7 @@ import {
   spotifyAlbum,
   spotifyArtist,
   spotifyTrack,
+  trackArtists,
   trackRecording,
 } from './db/schema';
 import { readWorkCatalogue, readWorkNeighbourhood } from './db/work-tree-sql';
@@ -40,6 +41,9 @@ import { portraitOf } from './prelude';
 
 // Reads only provider tables, `track_recording` and `mb_*`: the projection can't show what this
 // doesn't fetch, which is how the authority boundary is enforced.
+
+/** Nobody who died before this performs on a recording. */
+const FIRST_RECORDINGS = 1900;
 
 const FREE_STREAMING_RELATIONSHIP_TYPE_ID = '08445ccf-7b99-4438-9f9a-fb9ac18099ee';
 
@@ -120,45 +124,83 @@ export async function loadMusicBrainzLibraryFacts(
   }
 
   // Tracks and their albums in one round trip.
-  const [providerTrackRows, albumRows, recordingRows, creditRows, workRows] = await Promise.all([
-    forChunks(requestedTrackIds, (chunk) =>
-      packed(
-        database.select().from(spotifyTrack).where(inArray(spotifyTrack.spotifyId, chunk)),
-        database,
+  const [providerTrackRows, providerArtistRows, albumRows, recordingRows, creditRows, workRows] =
+    await Promise.all([
+      forChunks(requestedTrackIds, (chunk) =>
+        packed(
+          database.select().from(spotifyTrack).where(inArray(spotifyTrack.spotifyId, chunk)),
+          database,
+        ),
       ),
-    ),
-    forChunks(requestedTrackIds, (chunk) =>
-      packed(
-        database
-          .select()
-          .from(spotifyAlbum)
-          .where(
-            inArray(
-              spotifyAlbum.spotifyId,
-              database
-                .select({ spotifyAlbumId: spotifyTrack.spotifyAlbumId })
-                .from(spotifyTrack)
-                .where(inArray(spotifyTrack.spotifyId, chunk)),
+      forChunks(requestedTrackIds, (chunk) =>
+        packed(
+          database
+            .select({
+              spotifyTrackId: trackArtists.spotifyTrackId,
+              spotifyArtistId: trackArtists.spotifyArtistId,
+              name: spotifyArtist.name,
+            })
+            .from(trackArtists)
+            .innerJoin(spotifyArtist, eq(spotifyArtist.spotifyId, trackArtists.spotifyArtistId))
+            .where(
+              and(
+                inArray(trackArtists.spotifyTrackId, chunk),
+                // Spotify also credits whoever wrote the original (Liszt, for his transcriptions).
+                notExists(
+                  database
+                    .select({ one: sql`1` })
+                    .from(mbArtist)
+                    .where(
+                      and(
+                        eq(mbArtist.spotifyArtistId, trackArtists.spotifyArtistId),
+                        lt(mbArtist.endYear, FIRST_RECORDINGS),
+                      ),
+                    ),
+                ),
+              ),
             ),
-          ),
-        database,
+          database,
+        ),
       ),
-    ),
-    forChunks(recordingMbids, (chunk) =>
-      packed(database.select().from(mbRecording).where(inArray(mbRecording.mbid, chunk)), database),
-    ),
-    forChunks(recordingMbids, (chunk) =>
-      packed(
-        database
-          .select()
-          .from(mbRecordingCredit)
-          .where(inArray(mbRecordingCredit.recordingMbid, chunk)),
-        database,
+      forChunks(requestedTrackIds, (chunk) =>
+        packed(
+          database
+            .select()
+            .from(spotifyAlbum)
+            .where(
+              inArray(
+                spotifyAlbum.spotifyId,
+                database
+                  .select({ spotifyAlbumId: spotifyTrack.spotifyAlbumId })
+                  .from(spotifyTrack)
+                  .where(inArray(spotifyTrack.spotifyId, chunk)),
+              ),
+            ),
+          database,
+        ),
       ),
-    ),
-    // Every work the tracks may play, including those only the classification looks at.
-    readWorkNeighbourhood(workMbids, database, { wholeTrees: true }),
-  ]);
+      forChunks(recordingMbids, (chunk) =>
+        packed(
+          database.select().from(mbRecording).where(inArray(mbRecording.mbid, chunk)),
+          database,
+        ),
+      ),
+      forChunks(recordingMbids, (chunk) =>
+        packed(
+          database
+            .select()
+            .from(mbRecordingCredit)
+            .where(inArray(mbRecordingCredit.recordingMbid, chunk)),
+          database,
+        ),
+      ),
+      // Every work the tracks may play, including those only the classification looks at.
+      readWorkNeighbourhood(workMbids, database, { wholeTrees: true }),
+    ]);
+  const artistsByTrack = new Map<string, NonNullable<ProviderTrackFact['artists']>>();
+  for (const { spotifyTrackId, ...artist } of providerArtistRows) {
+    artistsByTrack.set(spotifyTrackId, [...(artistsByTrack.get(spotifyTrackId) ?? []), artist]);
+  }
   const providerAlbumRows = Array.from(
     new Map(albumRows.map((album) => [album.spotifyId, album])).values(),
   );
@@ -270,6 +312,7 @@ export async function loadMusicBrainzLibraryFacts(
         trackNumber: track.trackNumber,
         durationMs: track.durationMs,
         popularity: track.popularity,
+        artists: artistsByTrack.get(track.spotifyId) ?? [],
       }),
     ),
     anchors,
@@ -314,6 +357,7 @@ export async function loadMusicBrainzLibraryFacts(
         beginYear: artist.beginYear,
         endYear: artist.endYear,
         portrait: portraitOf(images),
+        spotifyArtistId: artist.spotifyArtistId,
       }),
     ),
     mbRecordingCredits: creditRows.map(

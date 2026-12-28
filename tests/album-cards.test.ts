@@ -6,6 +6,7 @@ import { musicBrainzLibraryView } from '../app/lib/musicbrainz-library-view';
 function albumTrack(id: string, trackNumber: number, listedComposer: string | null): AlbumTrack {
   return {
     listedComposer,
+    recording: null,
     gaps: [{ code: 'release-missing', entity: 'album', entityId: 'album-1', detail: null }],
     occurrence: {
       spotifyTrackId: id,
@@ -24,6 +25,7 @@ function albumTrack(id: string, trackNumber: number, listedComposer: string | nu
       releaseTitle: null,
       releaseDate: null,
       releaseTrackTitle: null,
+      providerArtists: [],
       gaps: [],
     },
   };

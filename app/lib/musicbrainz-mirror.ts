@@ -310,7 +310,8 @@ export function musicBrainzMirror(fallback: MusicBrainzSource): MusicBrainzSourc
     },
 
     // Fuzzy search is the web service's; the tables can't answer it.
-    searchReleases: (title, trackCount) => fallback.searchReleases(title, trackCount),
+    searchReleases: (title, trackCount, artistNames) =>
+      fallback.searchReleases(title, trackCount, artistNames),
 
     async releaseWithRecordings(releaseId) {
       const cached = await releaseFromCache(releaseId);
