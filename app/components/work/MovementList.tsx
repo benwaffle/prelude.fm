@@ -66,7 +66,7 @@ function numeralColumn(
 // Spotify titles an oratorio's tracks "Pt. 1: Aria. …". Where we have only those titles, the part
 // they all name heads them once instead of opening every row. A matched movement that sits between
 // two tracks of a part, in album order, stays under that part's heading.
-function underSpotifyHeadings(movements: Movement[], inAlbumOrder = true): Movement[] {
+function underSpotifyHeadings(movements: Movement[]): Movement[] {
   const parts = movements.map((m) =>
     m.unnamed && !m.section && !m.missing && m.name.includes(': ')
       ? m.name.slice(0, m.name.indexOf(': '))
@@ -76,9 +76,7 @@ function underSpotifyHeadings(movements: Movement[], inAlbumOrder = true): Movem
     part !== null && parts.filter((other) => other === part).length > 1 ? part : null;
   return movements.map((m, i) => {
     const between =
-      inAlbumOrder && !m.section && !m.roman && parts[i - 1] === parts[i + 1]
-        ? (parts[i - 1] ?? null)
-        : null;
+      !m.section && !m.roman && parts[i - 1] === parts[i + 1] ? (parts[i - 1] ?? null) : null;
     const section = shared(parts[i] ?? between);
     return section ? { ...m, section } : m;
   });
@@ -86,27 +84,22 @@ function underSpotifyHeadings(movements: Movement[], inAlbumOrder = true): Movem
 
 export function MovementList(props: MovementListProps) {
   switch (props.variant) {
-    case 'card': {
-      // A card lists liked movements only, so its neighbours say nothing about album order.
-      const rows = underSpotifyHeadings(props.movements, false);
+    case 'card':
+      // No part headings here: a card lists some of the work's tracks, so a heading taken from
+      // one row would seem to cover its neighbours.
       return (
         <div className={`contents ${NUMERAL}`} style={numeralColumn(props.movements, 34, 13, true)}>
-          {rows.map((m, i) => (
+          {props.movements.map((m, i) => (
             <Fragment key={m.n}>
-              {(props.sectionHeadings || !props.movements[i].section) &&
+              {props.sectionHeadings &&
                 m.section &&
-                m.section !== rows[i - 1]?.section && (
+                m.section !== props.movements[i - 1]?.section && (
                   <div className="truncate pt-[6px] pb-[1px] pl-[calc(12px+var(--numeral))] hover:whitespace-normal font-display text-[13px] text-muted italic">
                     {m.section}
                   </div>
                 )}
               <CardRow
-                movement={props.movements[i]}
-                name={
-                  m.section && m.name.startsWith(`${m.section}: `)
-                    ? m.name.slice(m.section.length + 2)
-                    : m.name
-                }
+                movement={m}
                 // A scene under an act carries the act's numeral: once is enough.
                 repeated={m.roman !== '' && m.roman === props.movements[i - 1]?.roman}
                 list={props}
@@ -118,7 +111,6 @@ export function MovementList(props: MovementListProps) {
           </div>
         </div>
       );
-    }
     case 'programme': {
       const programme = underSpotifyHeadings(props.movements);
       const unmatched = programme.filter((m) => m.unnamed && !m.missing).length;
@@ -250,13 +242,10 @@ function LikeButton({
 
 function CardRow({
   movement,
-  name,
   repeated,
   list,
 }: {
   movement: Movement;
-  /** The name without the part a heading above already gives. */
-  name: string;
   repeated: boolean;
   list: Extract<MovementListProps, { variant: 'card' }>;
 }) {
@@ -296,7 +285,7 @@ function CardRow({
           isPlaying ? 'text-accent' : liked ? 'font-medium text-ink' : 'text-ink-2'
         }`}
       >
-        <MovementName movement={movement} name={name} className="line-clamp-2" />
+        <MovementName movement={movement} className="line-clamp-2" />
         {isPlaying && (
           <span className="ml-[9px]">
             <Waveform />
