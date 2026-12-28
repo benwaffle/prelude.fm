@@ -1,5 +1,6 @@
 // Kept apart from the DB so the rules can be tested. Every rule exists to refuse: a wrong release
 // silently attaches every track to the wrong recording.
+import { titleLikeness } from './release-seed';
 import { requestsSpent, type MbRelease, type MusicBrainzSource } from './musicbrainz-source';
 
 export type AlbumIdentity = {
@@ -160,6 +161,8 @@ export async function findReleaseForAlbum(
     const release = await source.releaseWithRecordings(candidate);
     requests += requestsSpent(release);
     if (!release || !releaseFitsAlbum(tracks, release)) continue;
+    // One or two durations can agree by chance; the title has to as well.
+    if (tracks.length < 3 && titleLikeness(album.title, release.title) === 'different') continue;
     // Editions of the same recordings are one answer, as they are under one barcode.
     const recordings = release.tracks.map((track) => track.recording.id).join('|');
     if (!fits.has(recordings)) fits.set(recordings, candidate);

@@ -176,6 +176,15 @@ test('a title match whose durations disagree is not the album', async () => {
   assert.equal(match.releaseMbid, null);
 });
 
+test('a single whose length happens to agree needs its title to agree too', async () => {
+  const source = fakeSource({
+    searchReleases: async () => ['other'],
+    releaseWithRecordings: async () => ({ ...mbRelease('other', [200_000]), title: 'Waltz' }),
+  });
+  const match = await findReleaseForAlbum(source, album, spotifyTracks([200_000]));
+  assert.equal(match.releaseMbid, null);
+});
+
 test('two editions of the same recordings are one answer', async () => {
   const tracks = spotifyTracks([200_000, 300_000, 250_000]);
   const source = fakeSource({
