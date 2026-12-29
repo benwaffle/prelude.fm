@@ -1,5 +1,5 @@
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { db } from './db';
 import { jsonList } from './db/chunked';
 import { heldWorkLinks, type HeldWorkLink } from './db/held-work-links';
@@ -242,7 +242,14 @@ export async function discoverCatalogComposers(): Promise<void> {
 // or `timeMs` are spent. Viewing a composer recounts it too, so the cron mostly catches up with
 // composers nobody opened since their recordings changed.
 export async function refreshCatalogComposers(
-  options: { budgetRows?: number; timeMs?: number; batch?: number; concurrency?: number } = {},
+  options: {
+    budgetRows?: number;
+    timeMs?: number;
+    batch?: number;
+    concurrency?: number;
+    /** Only these composers. */
+    composerMbids?: string[];
+  } = {},
 ): Promise<{ counted: number; rowsRead: number; uncounted: number }> {
   const budgetRows = options.budgetRows ?? Number.POSITIVE_INFINITY;
   const deadline = Date.now() + (options.timeMs ?? Number.POSITIVE_INFINITY);
@@ -253,12 +260,18 @@ export async function refreshCatalogComposers(
   let counted = 0;
   let rowsRead = 0;
   const startedAt = new Date();
+  const wanted = options.composerMbids
+    ? sql`${catalogComposer.composerMbid} in (${jsonList(options.composerMbids)})`
+    : undefined;
   while (rowsRead < budgetRows && Date.now() < deadline) {
     const due = await db
       .select({ composerMbid: catalogComposer.composerMbid })
       .from(catalogComposer)
       .where(
-        sql`${catalogComposer.countedAt} is null or ${catalogComposer.countedAt} < ${startedAt.getTime()}`,
+        and(
+          wanted,
+          sql`(${catalogComposer.countedAt} is null or ${catalogComposer.countedAt} < ${startedAt.getTime()})`,
+        ),
       )
       .orderBy(asc(catalogComposer.countedAt))
       .limit(batch);

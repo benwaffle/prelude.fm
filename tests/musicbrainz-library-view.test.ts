@@ -960,6 +960,8 @@ test('a composer with nothing playable is counted, not listed, and found by name
   const [early] = await searchCatalogComposers('muzio');
   assert.deepEqual([early?.id, early?.workCount, early?.recordingCount], ['clementi', null, null]);
   assert.equal((await getMusicBrainzCatalogComposers()).uncounted, 2);
+  const { counted, uncounted } = await refreshCatalogComposers({ composerMbids: ['clementi'] });
+  assert.deepEqual([counted, uncounted], [1, 1], 'only the composers asked for');
   await refreshCatalogComposers();
 
   const list = await getMusicBrainzCatalogComposers();

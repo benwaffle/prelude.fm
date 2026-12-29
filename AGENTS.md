@@ -1,110 +1,92 @@
-# Classical Music Streaming App
+# prelude.fm
 
-We're building a streaming site optimized for classical music that uses spotify as the backend.
+A streaming front end for classical music, with Spotify as the playback backend. It matches Spotify
+tracks to MusicBrainz recordings, then works, then composers, so the player can show work, movement
+and performers. Next.js on Vercel, Turso (libSQL) as the database, live at https://prelude.fm.
 
-It uses NextJS on Vercel for frontend and edge api routes, with Turso Cloud (built on libSQL) as the DB. I aim to minimize the user data we store to the required better-auth tables. The main purpose of the DB is to store classical music metadata.
+The owner is Ben (`benwaffle`), currently the only user. This repo is public: no secrets, tokens,
+database dumps or personal data in it.
 
-## Planned Features
+## Where to read
 
-- short term
-  - understanding of additional metadata, and ability to search & navigate by these
-    - catalog sections
-    - works identified via catalog numbers, and opus
-    - movements
-    - recordings
-    - nicknames ("Moonlight sonata")
-  - Liked songs should be the home page. grouped by catalog number and recording
-  - support users who only mark specific movements as 'liked' instead of the whole work
-  - sort recordings by spotify popularity field
-- long term
-  - music discovery features - not sure how yet
-  - sheet music integration - IMSLP, musescore
+| Doc                                                    | For                                                              |
+| ------------------------------------------------------ | ---------------------------------------------------------------- |
+| [docs/product.md](docs/product.md)                     | What it should become, priorities, decisions made and still open |
+| [docs/data-model.md](docs/data-model.md)               | The tables and what each is the truth about                      |
+| [docs/metadata-pipeline.md](docs/metadata-pipeline.md) | Matching, own work links, the MusicBrainz import                 |
+| [docs/works-and-cards.md](docs/works-and-cards.md)     | How movements become cards, titles, catalogue pages              |
+| [docs/classical-rule.md](docs/classical-rule.md)       | How we decide what is classical                                  |
+| [docs/crawl.md](docs/crawl.md)                         | Running the Spotify crawl and what to do after it                |
+| [docs/metadata-quality.md](docs/metadata-quality.md)   | Cache invariants                                                 |
+| [docs/ui.md](docs/ui.md)                               | UI decisions, speed, previewing without a login                  |
+| [docs/operations.md](docs/operations.md)               | Environment, database access, backups, deploys, limits           |
 
-## Use cases
+Read the one for the area you are changing, and update it in the same commit when you change how
+something works. Docs describe how things are now; the history is in git.
 
-When first opening the app, we open the user's liked songs, and match all spotify track IDs to work+recording.
-The tracks that are unmatched will be hidden. The user can see this list separately and submit missing tracks to the matching service. This should be possible for any playlist
+## Shipping
 
-The user should be able to click on a track's catalog number to see other recordings, sorted by popularity. Movements in a recording are always displayed together.
+No pull requests: push to `master`, which deploys to production.
 
-The user should be able to click on a track's composer to see popular works.
+1. `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, `pnpm test`, `pnpm build` (needs the env vars).
+2. `pnpm metadata:validate` when you touched metadata code or data: hard violations must be 0.
+3. Back up before changing production data or schema ([how](docs/operations.md#backups)). Schema
+   changes are applied separately with `pnpm db:migrate`.
+4. Push to `master`, then confirm https://prelude.fm/api/health shows your commit. A deploy can be
+   refused silently ([limits](docs/operations.md#vercel)).
 
-The user should be able to search for composer or work.
+Ben doesn't review code and wants finished work live, so don't wait for approval to merge, migrate
+or deploy once those steps pass. Short downtime is fine. Ask first about:
+
+- **Product decisions**: what a listener sees, what counts as classical. Either decide it yourself and
+  say so, or ask and wait for the answer. Never ask and then ship your own pick. When you ask,
+  describe concretely what he would see under each option.
+- **Anything outside this repo and its own database**: MusicBrainz edits, forum posts, pull requests
+  on other projects. Those go out under his name. Keep upstream diffs minimal.
+
+`/admin` needs Ben's Spotify login. Verify admin and player changes with scripts and a faked session
+([how](docs/ui.md#previewing-without-a-login)), and say what you could not check.
 
 ## Don't paper over data issues in the UI
 
-The metadata is incomplete and will stay that way for a while. When the UI meets
-a gap, it must **show the gap**, not disguise it. The UI is how we find out what
-the pipeline still owes us — hiding a gap costs us that signal and quietly lies
-to the reader.
+The metadata is incomplete and will stay that way for a while. When the UI meets a gap, it must
+**show the gap**, not disguise it. The UI is how we find out what the pipeline still owes us; hiding
+a gap costs us that signal and quietly lies to the reader.
 
 Concretely, don't:
 
-- invent a placeholder that reads like real data (`"Movement 3"`, `"Unknown
-performer"`, an era guessed from a missing birth year)
-- silently drop rows we can't render — a work whose recording has no matched
-  tracks still belongs in the list, marked
-- substitute a proxy for a missing field and present it as the real thing (e.g.
-  ranking by recording count while calling it popularity)
+- invent a placeholder that reads like real data (`"Movement 3"`, `"Unknown performer"`, an era
+  guessed from a missing birth year)
+- silently drop rows we can't render: a work whose recording has no matched tracks still belongs in
+  the list, marked
+- substitute a proxy for a missing field and present it as the real thing (e.g. ranking by recording
+  count while calling it popularity)
 - imply an ordering that the data can't support
 
-Instead: leave it blank, or label it as missing/unmatched, and keep the row
-visible. Preferring the better of two _real_ values (the fullest recording of a
-work, the credited artist when the composer is the only artist) is fine — that's
-a choice between things we actually know.
+Instead: leave it blank, or label it as missing/unmatched, and keep the row visible. Preferring the
+better of two _real_ values (the fullest recording of a work, the credited artist when the composer is
+the only artist) is fine: that's a choice between things we actually know.
 
-Run `pnpm metadata:validate` to check MusicBrainz cache invariants. Hard
-violations must be clean. Its non-failing findings are visible gaps, not an
-instruction to invent values or merge identities automatically. Use
-`pnpm metadata:validate --details` for samples or
-`pnpm --silent metadata:validate --json` for machine-readable output. See
-`docs/metadata-quality.md`.
+## Style
 
-## Threads: orchestrator vs implementor
+- **Prefer deleting code.** Refactors should end with fewer lines; check `git diff --shortstat`. Don't
+  add an abstraction for one caller.
+- Comments only for the whys that the code can't show.
+- **Plain words** in the UI and in reports to Ben. No internal jargon such as "anchored" or "ledger".
+- Look at UI changes in screenshots, on a phone size too, before shipping.
+- User data stays in the better-auth tables only; the liked songs are read from Spotify.
 
-Run `bb status --json` to see which you are. If `.thread.parentThreadId` is
-null you're the orchestrator; if it's set you're a child (implementor) of that
-thread. (`bb thread show <id>` also prints `Parent:` when there is one.)
+## Commands
 
-**Orchestrator (no parent)** — talks to the user and coordinates:
+| Command                               | Does                                                                       |
+| ------------------------------------- | -------------------------------------------------------------------------- |
+| `pnpm dev`                            | The app, on http://127.0.0.1:3000 (Spotify refuses `localhost`)            |
+| `pnpm metadata:readiness`             | Where are we: how many tracks the player can show, and what stops the rest |
+| `pnpm metadata:validate`              | Cache invariants; `--details` for samples, `--json` for machines           |
+| `pnpm classical:unjudged`             | Works nobody has decided are classical or not                              |
+| `pnpm admin:timings [page]`           | Time and database round trips of each admin page                           |
+| `pnpm mb:ingest`, `mb:dump`, `mb:bot` | MusicBrainz backfill, bulk import, ISRC bot (a dry run by default)         |
+| `pnpm spotify:crawl`                  | The bulk Spotify crawl                                                     |
 
-- Does no implementation itself: code changes, fixes, PRs, prod data changes
-  and upstream contributions all go to child threads.
-- May read code, query data and run quick checks, but only to diagnose and
-  write a precise child prompt (findings, file paths, constraints, what "done"
-  means).
-- Spawns children with `bb thread spawn --project <id> --parent-self
---provider claude-code --title ... --prompt-file ...` (Claude Code, since
-  Codex usage is limited).
-- Relays child results to the user faithfully, including failures and open
-  decisions. It doesn't make outward-facing decisions on the user's behalf.
-- Archives finished and superseded threads (`bb thread archive`) so the list
-  shows only live work.
-
-**Child / implementor (has a parent)** — owns one task end to end:
-
-- Does the work in its own environment and follows the rest of this file
-  (backups before prod data changes, don't paper over data gaps,
-  `pnpm metadata:validate`).
-- Ships a prod change through a PR merged to master: typecheck, lint, test and
-  build pass, CI green, production deploy and https://prelude.fm/api/health
-  confirmed.
-- Doesn't spawn threads or message threads other than its parent unless its
-  prompt says so. When blocked on a user decision, asks the parent rather than
-  guessing.
-- Ends with a report to the parent: what changed, evidence (checks, PR link,
-  rows changed plus backup path), and anything skipped or unresolved.
-- Leaves outward-facing actions outside this repo (e.g. opening PRs on other
-  projects) until the user explicitly approves them.
-
-## Tools
-
-Use `turso db shell spotify-classical "<query>"` to execute SQL queries
-
-## Tips
-
-- Take a backup of the DB before mutating prod data or schema.
-- Short downtime is OK, I'm the only user.
-- We're doing CI/CD, so prod deploys are done by landing commits on main
-- Merge PRs with squash (`gh pr merge --squash`); merge commits are disabled.
-- copy .envrc from ~/dev/classical
+Every script states its usage in its first lines. `TODO.md` is an old list of Ben's from before the
+MusicBrainz pipeline, not a plan.
